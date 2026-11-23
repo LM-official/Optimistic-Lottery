@@ -1,0 +1,5 @@
+# Virtual environment
+.venv
+
+# Run temporary files
+crytic-export

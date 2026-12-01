@@ -10,7 +10,7 @@ The student(s) can earn up to 6 points added to the final grade.
 
 ## Optimistic Lottery
 ### Part 1 (Single student/Group of two)
-Players can run an optimistic lottery system within an Ethereum blockchain. Such a lottery is managed inside the contract `OptLottery.sol`.
+Players can run an optimistic lottery system within an Ethereum blockchain. Such a lottery is managed inside the `OptLottery` contract in [`OptLotteryBEFORE.sol`](../src/part1/before/OptLotteryBEFORE.sol).
 
 This lottery system is based on a commit-reveal-complain protocol where:
 - The user, during a commitment phase, sends the commitment $c = \text{keccak256}(x)$ of a random 256-bit input $x$.

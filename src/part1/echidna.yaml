@@ -1,0 +1,16 @@
+testMode: property
+testLimit: 100000
+seqLen: 100
+shrinkLimit: 5000
+stopOnFail: false
+coverage: true
+maxTimeDelay: 4
+allContracts: false
+filterBlacklist: false
+filterFunctions:
+  - "LotteryProperties.actionStart()"
+  - "LotteryProperties.actionCommit(uint8,uint256)"
+  - "LotteryProperties.actionReveal(uint8,bool)"
+  - "LotteryProperties.actionComplain(uint8,uint8)"
+  - "LotteryProperties.actionResolve(uint8,bool)"
+  - "LotteryProperties.actionEnd()"

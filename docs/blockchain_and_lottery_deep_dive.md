@@ -832,4 +832,3 @@ The principal reason for using blockchain here is **verifiable coordination amon
 - [Ethereum: Gas and fees](https://ethereum.org/en/developers/docs/gas/)
 - [Ethereum: Proof of Stake](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/)
 - [Solidity 0.8.22 documentation](https://docs.soliditylang.org/en/v0.8.22/)
-

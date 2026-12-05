@@ -1,7 +1,7 @@
 pragma solidity ^0.8.22;
 // SPDX-License-Identifier: UNLICENSED
 
-import "./before/OptLotteryBEFORE.sol";
+import "./after/OptLotteryAFTER.sol";
 
 contract LotteryActor {
     address private immutable lottery;
@@ -37,12 +37,12 @@ contract LotteryProperties is OptLottery {
     }
 
     // Echidna test parameters
-    uint256 private constant PERIOD = 8;
+    uint64 private constant PERIOD = 8;
     LotteryActor[3] private actors;
     Player[3] private players;
     uint8[] private order;
     mapping(Check => bool) private failed;
-    uint256 private startedAt;
+    uint64 private startedAt;
     bool private running;
 
     constructor() OptLottery(PERIOD) {
@@ -72,7 +72,7 @@ contract LotteryProperties is OptLottery {
         // Both timely and valid must be true for the action to be allowed
         bool allowed = timely && valid;
         try caller.execute(data, allowed) {
-            return allowed;
+            return allowed; // true
         } catch {
             // If the action was not allowed, mark the corresponding check as failed
             if (!timely && phase != Phase.Idle) check = Check.Timing;
@@ -116,7 +116,7 @@ contract LotteryProperties is OptLottery {
 
         // Mark the lottery as running and record the start time
         running = true;
-        startedAt = block.timestamp;
+        startedAt = uint64(block.timestamp);
     }
 
     // Commit a secret for a player, generating a commitment and recording the secret
@@ -156,7 +156,7 @@ contract LotteryProperties is OptLottery {
         id %= uint8(actors.length);
         Player storage player = players[id];
 
-        // Check if the complaint is valid: the player must have opened, not been challenged, and the opening must differ from the secret
+        // Check if the complaint is valid: the player must have opened, not been challenged, and the opening must differ from the secret.
         bool valid = player.opened && !player.challenged && player.opening != player.secret;
         if (submit(actors[who % actors.length], abi.encodeCall(this.complain, (address(actors[id]))), Phase.Complain, valid, Check.Complaint)) {
             // Mark the player as challenged if the complaint was valid and accepted
@@ -201,9 +201,9 @@ contract LotteryProperties is OptLottery {
     function echidna_round_deadlines_match() external view returns (bool) {
         return !running || 
             (startTime == startedAt 
-            && revealTime == startedAt + PERIOD
-            && complainTime == startedAt + 2 * PERIOD && resolveTime == startedAt + 3 * PERIOD
-            && endTime == startedAt + 4 * PERIOD);
+            && revealTime == uint256(startedAt) + PERIOD
+            && complainTime == uint256(startedAt) + 2 * PERIOD && resolveTime == uint256(startedAt) + 3 * PERIOD
+            && endTime == uint256(startedAt) + 4 * PERIOD);
     }
     function echidna_one_commit_per_player() external view returns (bool) { return !failed[Check.Commit]; }
     function echidna_one_optimistic_reveal_per_committer() external view returns (bool) { return !failed[Check.Reveal]; }
@@ -228,14 +228,14 @@ contract LotteryProperties is OptLottery {
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
             bytes32 expected = player.committed ? keccak256(abi.encode(player.secret)) : bytes32(0);
-            if (commits[address(actors[id])] != expected) return false;
+            if (participants[address(actors[id])].commitment != expected) return false;
         }
         return true;
     }
     function echidna_complaint_flags_match_players() external view returns (bool) {
         if (!running) return true;
         for (uint8 id = 0; id < players.length; id++) {
-            if (complaints[address(actors[id])] != players[id].challenged) return false;
+            if (participants[address(actors[id])].complained != players[id].challenged) return false;
         }
         return true;
     }
@@ -243,7 +243,7 @@ contract LotteryProperties is OptLottery {
         if (!running) return true;
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
-            if (reveals[address(actors[id])] != player.opening) return false;
+            if (participants[address(actors[id])].opening != player.opening) return false;
         }
         return true;
     }

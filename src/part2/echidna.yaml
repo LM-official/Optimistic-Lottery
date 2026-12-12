@@ -1,0 +1,16 @@
+testMode: property
+testLimit: 100000
+seqLen: 100
+maxTimeDelay: 2
+maxGasprice: 500000000000
+balanceContract: 1000000000000000000000
+allContracts: false
+filterBlacklist: false
+filterFunctions:
+  - "PaymentProperties.actionStart()"
+  - "PaymentProperties.actionCommit(uint8,uint256,bool)"
+  - "PaymentProperties.actionReveal(uint8,bool,bool)"
+  - "PaymentProperties.actionComplain(uint8,uint8)"
+  - "PaymentProperties.actionResolve(uint8,bool)"
+  - "PaymentProperties.actionEnd()"
+  - "PaymentProperties.actionWithdraw(uint8)"

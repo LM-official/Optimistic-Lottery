@@ -4,30 +4,30 @@ pragma solidity ^0.8.22;
 import "./after/OptLotteryAFTER.sol";
 
 contract LotteryActor {
+    // The test harness calls the actor and receives the fuzzed lottery calls
     address private immutable lottery;
 
     constructor(address target) {
         lottery = target;
     }
 
-    // Callback to lottery contract to execute a fuzzed call
+    // Forward a fuzzed call to the lottery
     function execute(bytes calldata data, bool allowed) external {
         require(msg.sender == lottery);
         (bool accepted,) = lottery.call(data);
-        
-        // Function call outcome must match the expected allowance, otherwise the test fails 
+        // Revert on an unexpected outcome to roll back lottery state changes
         require(accepted == allowed);
     }
 }
 
 contract LotteryProperties is OptLottery {
-    // Phases of lottery
+    // Lottery phases tracked by the test model
     enum Phase { Idle, Commit, Reveal, Complain, Resolve, End }
-    
-    // Checks for each phase to track failures
+
+    // Checks used to record Echidna failures
     enum Check { Timing, Start, Commit, Reveal, Complaint, Resolution, Empty, Unresolved, Draw }
 
-    // Independent model of each player's actions and expected complaint status
+    // Independent model of each player's commitment, opening, and complaint status
     struct Player {
         bool committed;
         bool opened;
@@ -38,15 +38,17 @@ contract LotteryProperties is OptLottery {
 
     // Echidna test parameters
     uint64 private constant PERIOD = 8;
+    // Give each player a separate actor to fuzz calls from distinct addresses
     LotteryActor[3] private actors;
     Player[3] private players;
     uint8[] private order;
+    // Failures persist across rounds
     mapping(Check => bool) private failed;
     uint64 private startedAt;
     bool private running;
 
+    // Set the phase duration and deploy an actor for each player
     constructor() OptLottery(PERIOD) {
-        // Every player is assigned to a separate actor contract to fuzz calls
         for (uint256 i = 0; i < actors.length; i++) {
             actors[i] = new LotteryActor(address(this));
         }
@@ -54,7 +56,7 @@ contract LotteryProperties is OptLottery {
 
     // Echidna helper functions
 
-    // Returns the current phase of the lottery based on the elapsed time since it started
+    // Derive the current phase from the time elapsed on the independent test clock
     function currentPhase() private view returns (Phase) {
         if (!running) return Phase.Idle;
         uint256 elapsed = block.timestamp - startedAt;
@@ -65,25 +67,24 @@ contract LotteryProperties is OptLottery {
         return Phase.End;
     }
 
-    // Checks if submit is allowed based on the current phase and validity
+    // Submit a fuzzed call through a player actor and record unexpected outcomes
     function submit(LotteryActor caller, bytes memory data, Phase phase, bool valid, Check check) private returns (bool) {
-        // Determine if the action is timely based on the current phase
+        // The current phase must match the action's phase
         bool timely = currentPhase() == phase;
-        // Both timely and valid must be true for the action to be allowed
+        // The action should succeed only when it is timely and valid
         bool allowed = timely && valid;
         try caller.execute(data, allowed) {
-            return allowed; // true
+            return allowed; // False for an expected rejection
         } catch {
-            // If the action was not allowed, mark the corresponding check as failed
+            // Report out-of-phase actions under Timing, except for attempts to start a round
             if (!timely && phase != Phase.Idle) check = Check.Timing;
             failed[check] = true;
             return false;
         }
     }
-    
-    // End the lottery round, determining the outcome based on the number of complaints and the expected winner
+
+    // Count players with unresolved complaints in the test model
     function complaintCount() private view returns (uint256) {
-        // Count the players being challenged
         uint256 count = 0;
         for (uint256 i = 0; i < players.length; i++) {
             if (players[i].challenged) count++;
@@ -91,116 +92,118 @@ contract LotteryProperties is OptLottery {
         return count;
     }
 
-    // The winner's index is the sum of the openings modulo the entrant count
+    // The winner's position is the sum of the openings modulo the number of revealers
     function expectedWinner() private view returns (address) {
-        // Applying the forumla to obtain the expected winner
         uint256 entrantCount = order.length;
         uint256 sum = 0;
         for (uint256 i = 0; i < entrantCount; i++) {
-            // Applying the modulo at each step to avoid overflow [(x % n + y % n) % n <==> (x + y) % n]
+            // Reduce each opening modulo the revealer count before adding it to avoid overflow
             sum += players[order[i]].opening % entrantCount;
         }
-        // Finding the winner's index
         uint256 index = sum % entrantCount;
         return address(actors[order[index]]);
     }
 
     // Echidna actions
 
-    // Start a new round of the lottery, resetting state and marking it as running
+    // Start a new round and reset the test model
     function actionStart() external {
+        // The first actor can start the lottery only when it is idle
         if (!submit(actors[0], abi.encodeCall(this.startLottery, ()), Phase.Idle, true, Check.Start)) return;
-        // Reset the state for a new round of the lottery
+        // Clear the previous round's players and reveal order
         delete players;
         delete order;
-
-        // Mark the lottery as running and record the start time
+        // Mark the model round active and record its start time
         running = true;
         startedAt = uint64(block.timestamp);
     }
 
-    // Commit a secret for a player, generating a commitment and recording the secret
+    // Submit a commitment for the selected player
     function actionCommit(uint8 id, uint256 secret) external {
-        // Choosing the player
+        // Select the player by ID
         id %= uint8(actors.length);
         Player storage player = players[id];
-        // Generate a matching commitment from the fuzzed secret so valid reveals are reachable
+        // Hash the fuzzed secret so the model can later supply a matching opening
         bytes32 commitment = keccak256(abi.encode(secret));
-        if (submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, !player.committed, Check.Commit)) {
-            // Record the player's commitment and secret number
-            player.committed = true;
-            player.secret = secret;
-        }
+        // Submit the commitment, expecting at most one successful commit per player
+        if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, !player.committed, Check.Commit)) return;
+        // Record the player's commitment and secret
+        player.committed = true;
+        player.secret = secret;
     }
 
-    // Reveal a player's secret, marking them as opened and adding them to the order of reveals
+    // Submit an opening for the selected player
     function actionReveal(uint8 id, bool correct) external {
-        // Choosing the player
+        // Select the player by ID
         id %= uint8(actors.length);
         Player storage player = players[id];
-        
-        // Choosing if use the correct secret or an incorrect one for the reveal (~secret: flips all bits)
+
+        // Use the secret for a correct opening or flip every bit for an incorrect opening
         uint256 value = correct ? player.secret : ~player.secret;
+        // The player must have a commitment that has yet to be opened
         bool valid = player.committed && !player.opened;
-        if (submit(actors[id], abi.encodeCall(this.reveal, (value)), Phase.Reveal, valid, Check.Reveal)) {
-            // Record the player's opening and mark them as opened, adding them to the order of reveals
-            player.opened = true;
-            player.opening = value;
-            order.push(id);
-        }
+        // Submit the opening through the selected actor
+        if (!submit(actors[id], abi.encodeCall(this.reveal, (value)), Phase.Reveal, valid, Check.Reveal)) return;
+        // Record the opening and track the player in reveal order
+        player.opened = true;
+        player.opening = value;
+        order.push(id);
     }
 
-    // Complain about a player's reveal, marking them as challenged if the complaint is valid and accepted
+    // Have a player challenge an opening
     function actionComplain(uint8 who, uint8 id) external {
-        // Choosing the player
+        // Select the challenged player by ID
         id %= uint8(actors.length);
         Player storage player = players[id];
 
-        // Check if the complaint is valid: the player must have opened, not been challenged, and the opening must differ from the secret.
+        // A complaint requires an incorrect opening that has yet to be challenged
         bool valid = player.opened && !player.challenged && player.opening != player.secret;
-        if (submit(actors[who % actors.length], abi.encodeCall(this.complain, (address(actors[id]))), Phase.Complain, valid, Check.Complaint)) {
-            // Mark the player as challenged if the complaint was valid and accepted
-            player.challenged = true;
-        }
+        // Submit the complaint through the complaining actor
+        if (!submit(actors[who % actors.length], abi.encodeCall(this.complain, (address(actors[id]))), Phase.Complain, valid, Check.Complaint)) return;
+        // Mark the player's opening as challenged
+        player.challenged = true;
     }
 
-    // Resolve a player's challenge, marking them as resolved and recording the correct opening if the resolution is valid and accepted
+    // Attempt to resolve a complaint against the selected player's opening
     function actionResolve(uint8 id, bool correct) external {
-        // Choosing the player
+        // Select the player by ID
         id %= uint8(actors.length);
         Player storage player = players[id];
-        
-        // Choosing if use the correct secret or an incorrect one for the resolution (~secret: flips all bits)
+
+        // Use the secret for a correct opening or flip every bit for an incorrect opening
         uint256 value = correct ? player.secret : ~player.secret;
+        // A resolution requires an outstanding complaint and the correct opening
         bool valid = player.challenged && correct;
-        if (submit(actors[id], abi.encodeCall(this.resolve, (value)), Phase.Resolve, valid, Check.Resolution)) {
-            // Record the player's opening and mark them as resolved if the resolution was valid and accepted
-            player.opening = value;
-            player.challenged = false;
-        }
+        // Submit the resolution through the challenged actor
+        if (!submit(actors[id], abi.encodeCall(this.resolve, (value)), Phase.Resolve, valid, Check.Resolution)) return;
+        // Record the correct opening and clear the challenge
+        player.opening = value;
+        player.challenged = false;
     }
 
-    // End the lottery round, determining the outcome based on the number of complaints and the expected winner
+    // End the lottery round and check the winner against the test model
     function actionEnd() external {
-        // Determining the outcome
+        // Classify the round by its reveal count and unresolved complaints
         Check outcome = Check.Draw;
         if (order.length == 0) outcome = Check.Empty;
         else if (complaintCount() != 0) outcome = Check.Unresolved;
-        if (submit(actors[0], abi.encodeCall(this.endLottery, ()), Phase.End, true, outcome)) {
-            // Lottery is marked as ended and check if the winner matches the expected outcome
-            running = false;
-            address expected = outcome == Check.Draw ? expectedWinner() : address(0);
-            if (winner != expected) failed[outcome] = true;
-        }
+        // Submit the end action through the first actor
+        if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), Phase.End, true, outcome)) return;
+        // Mark the model round inactive
+        running = false;
+        // Expect the zero address when the round has no winner
+        address expected = outcome == Check.Draw ? expectedWinner() : address(0);
+        // Flag a mismatch between the actual and expected winner
+        if (winner != expected) failed[outcome] = true;
     }
 
-    // Echidna properties
+    // Lottery properties
 
     function echidna_phase_windows() external view returns (bool) { return !failed[Check.Timing]; }
     function echidna_start_only_when_idle() external view returns (bool) { return !failed[Check.Start]; }
     function echidna_round_deadlines_match() external view returns (bool) {
-        return !running || 
-            (startTime == startedAt 
+        return !running ||
+            (startTime == startedAt
             && revealTime == uint256(startedAt) + PERIOD
             && complainTime == uint256(startedAt) + 2 * PERIOD && resolveTime == uint256(startedAt) + 3 * PERIOD
             && endTime == uint256(startedAt) + 4 * PERIOD);

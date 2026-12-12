@@ -1,5 +1,4 @@
 # Solidity — Keywords and Programming Cheat Sheet
-
 Solidity is a statically typed, object-oriented programming language used to develop **smart contracts** on Ethereum and other Ethereum Virtual Machine (EVM) compatible blockchains.
 
 This guide covers the most important keywords, data types, built-in functions and global variables in Solidity 0.8.x, organized by category. Some advanced features require newer compiler and EVM versions.
@@ -7,7 +6,6 @@ This guide covers the most important keywords, data types, built-in functions an
 ---
 
 ## 1. Contract structure
-
 | Keyword | What it does | What it is used for |
 |---|---|---|
 | `pragma` | Specifies compiler directives | Defining compatible compiler versions |
@@ -21,7 +19,6 @@ This guide covers the most important keywords, data types, built-in functions an
 | `is` | Defines inheritance | Inheriting another contract's functionality |
 
 ### Example
-
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
@@ -40,7 +37,6 @@ The `pragma solidity ^0.8.20` directive allows compatible compiler versions from
 ---
 
 ## 2. Data types
-
 | Keyword / Type | Description | Example |
 |---|---|---|
 | `uint` | Unsigned 256-bit integer | `uint amount = 100;` |
@@ -60,7 +56,6 @@ The `pragma solidity ^0.8.20` directive allows compatible compiler versions from
 | `type` | Defines user-defined value types or accesses type information | `type Price is uint256;` |
 
 ### Integer sizes
-
 | Type | Minimum | Maximum |
 |---|---:|---:|
 | `uint8` | 0 | 255 |
@@ -75,7 +70,6 @@ Solidity does not support ordinary floating-point arithmetic like Python or Java
 ---
 
 ## 3. Visibility keywords
-
 Visibility determines where functions and state variables can be accessed.
 
 | Keyword | Same contract | Inherited contract | External caller |
@@ -88,7 +82,6 @@ Visibility determines where functions and state variables can be accessed.
 `external` applies to functions, not state variables. Public state variables are accessible externally through their automatically generated getter functions.
 
 ### Example
-
 ```solidity
 contract Visibility {
     uint256 public balance;
@@ -110,7 +103,6 @@ contract Visibility {
 ---
 
 ## 4. Data location keywords
-
 Solidity distinguishes where data is stored, especially for reference types such as arrays, strings and structs.
 
 | Keyword | Description | Used for |
@@ -120,7 +112,6 @@ Solidity distinguishes where data is stored, especially for reference types such
 | `calldata` | Read-only function input data | Efficient handling of input parameters |
 
 ### Example
-
 ```solidity
 contract DataLocation {
     string public name = "Ethereum";
@@ -136,7 +127,6 @@ contract DataLocation {
 ```
 
 ### Storage vs memory vs calldata
-
 | Property | `storage` | `memory` | `calldata` |
 |---|---|---|---|
 | Persistent | Yes | No | No |
@@ -144,12 +134,11 @@ contract DataLocation {
 | Relative gas cost | Generally high | Lower | Often lowest for inputs |
 | Lifetime | Contract state | Execution context | Call context |
 
-Understanding these three keywords is essential for writing gas-efficient smart contracts.
+Understanding these 3 keywords is essential for writing gas-efficient smart contracts.
 
 ---
 
 ## 5. Function keywords
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `function` | Declares a function | Implementing contract logic |
@@ -164,7 +153,6 @@ Understanding these three keywords is essential for writing gas-efficient smart 
 | `fallback` | Handles unmatched function calls (or empty calldata when no receive function exists) | Default handling and proxies |
 
 ### Function anatomy
-
 ```solidity
 function getBalance() public view returns (uint256) {
     return address(this).balance;
@@ -180,7 +168,6 @@ function getBalance() public view returns (uint256) {
 | `returns (uint256)` | Return type declaration |
 
 ### Pure function
-
 ```solidity
 function add(uint256 a, uint256 b)
     public
@@ -192,15 +179,28 @@ function add(uint256 a, uint256 b)
 ```
 
 ### Payable function
-
 ```solidity
 function deposit() external payable {
     // The contract can receive ETH.
 }
 ```
 
-### Function comparison
+### Receive and fallback functions
+A call with empty calldata runs `receive()` when it is present. `PaymentActor` uses an empty body to accept ETH from lottery withdrawals. [PaymentActor source](../src/part2/PaymentProperties.sol#L15)
 
+```solidity
+receive() external payable {}
+```
+
+A contract can use `fallback()` to handle calls whose selector matches no function. This example explicitly rejects those calls.
+
+```solidity
+fallback() external {
+    revert("Unknown function");
+}
+```
+
+### Function comparison
 | Function type | Read state | Modify state | Accept ETH |
 |---|:---:|:---:|:---:|
 | Default (nonpayable) | Yes | Yes | No |
@@ -211,7 +211,6 @@ function deposit() external payable {
 ---
 
 ## 6. Variable declaration keywords
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `constant` | Value fixed at compile time | Mathematical constants and fixed parameters |
@@ -239,7 +238,6 @@ Both `constant` and `immutable` can reduce gas consumption compared with ordinar
 ---
 
 ## 7. Control flow keywords
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `if` | Executes code if a condition is true | Conditional logic |
@@ -254,7 +252,6 @@ Both `constant` and `immutable` can reduce gas consumption compared with ordinar
 | `catch` | Handles failures from `try` | Recovering from external call errors |
 
 ### Condition
-
 ```solidity
 if (balance >= amount) {
     balance -= amount;
@@ -264,7 +261,6 @@ if (balance >= amount) {
 ```
 
 ### Loop
-
 ```solidity
 for (uint256 i = 0; i < 10; i++) {
     counter++;
@@ -276,7 +272,6 @@ for (uint256 i = 0; i < 10; i++) {
 ---
 
 ## 8. Error handling
-
 | Keyword / Function | Description | Used for |
 |---|---|---|
 | `require()` | Checks whether a condition is true | Input validation and permissions |
@@ -287,13 +282,11 @@ for (uint256 i = 0; i < 10; i++) {
 | `catch` | Catches supported external errors | Error recovery |
 
 ### Require
-
 ```solidity
 require(msg.sender == owner, "Not authorized");
 ```
 
 ### Revert
-
 ```solidity
 if (amount == 0) {
     revert("Invalid amount");
@@ -301,7 +294,6 @@ if (amount == 0) {
 ```
 
 ### Custom error
-
 ```solidity
 error Unauthorized(address caller);
 
@@ -313,7 +305,6 @@ function restricted() external view {
 ```
 
 ### Assert
-
 ```solidity
 assert(totalSupply <= MAX_SUPPLY);
 ```
@@ -323,7 +314,6 @@ Use `require` or custom errors for expected failures. Use `assert` for condition
 ---
 
 ## 9. Global variables
-
 These are built-in variables rather than language keywords. They provide information about the blockchain, transactions and current execution.
 
 | Variable | Description | Used for |
@@ -331,7 +321,7 @@ These are built-in variables rather than language keywords. They provide informa
 | `msg.sender` | Immediate caller address | Authentication and ownership |
 | `msg.value` | ETH supplied to the current call, in wei | Payments |
 | `msg.data` | Complete call input data | Low-level call handling |
-| `msg.sig` | First four bytes of calldata | Function selectors |
+| `msg.sig` | First 4 bytes of calldata | Function selectors |
 | `block.timestamp` | Current block's Unix timestamp | Deadlines and time locks |
 | `block.number` | Current block number | Block-based logic |
 | `block.chainid` | Current blockchain identifier | Chain identification |
@@ -346,13 +336,11 @@ These are built-in variables rather than language keywords. They provide informa
 | `blockhash()` | Hash of an eligible recent block | Blockchain information |
 
 ### Understanding `msg.sender` and `tx.origin`
-
 ```text
 User wallet --> Contract A --> Contract B
 ```
 
 Inside Contract B, assuming ordinary external calls:
-
 | Variable | Value |
 |---|---|
 | `msg.sender` | Contract A |
@@ -371,7 +359,6 @@ constructor() {
 ---
 
 ## 10. Arrays and mappings
-
 | Keyword / Property | Description | Used for |
 |---|---|---|
 | `mapping` | Associates keys with values | User balances and permissions |
@@ -383,7 +370,6 @@ constructor() {
 | `new` | Creates contracts or dynamic memory arrays | Allocating objects |
 
 ### Mapping
-
 ```solidity
 mapping(address => uint256) public balances;
 
@@ -404,7 +390,6 @@ Example mapping: address → balance (in wei for the example above).
 Mappings do not have a built-in length or a native way to enumerate their keys. Unassigned keys return the default value of the value type.
 
 ### Dynamic array
-
 ```solidity
 uint256[] public numbers;
 
@@ -418,13 +403,11 @@ function removeLast() external {
 ```
 
 ### Fixed-size array
-
 ```solidity
 uint256[5] public numbers;
 ```
 
 ### Nested mapping
-
 ```solidity
 mapping(address => mapping(address => uint256))
     public allowances;
@@ -435,14 +418,12 @@ Nested mappings are commonly used in ERC-20 token contracts to track spending al
 ---
 
 ## 11. Structs and enums
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `struct` | Groups multiple variables into a custom type | Users, orders, proposals, assets |
 | `enum` | Defines a finite set of named states | Voting states, order status |
 
 ### Struct
-
 ```solidity
 struct User {
     string name;
@@ -454,7 +435,6 @@ mapping(address => User) public users;
 ```
 
 ### Enum
-
 ```solidity
 enum Status {
     Pending,
@@ -464,9 +444,7 @@ enum Status {
 
 Status public currentStatus = Status.Pending;
 ```
-
 Example state machine (transitions must be implemented in functions):
-
 ```text
              Pending (0)
               /      \
@@ -476,7 +454,6 @@ Example state machine (transitions must be implemented in functions):
 ---
 
 ## 12. Events and logging
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `event` | Declares a blockchain event | Recording contract activity |
@@ -500,7 +477,6 @@ Events are particularly useful for decentralized applications (DApps), blockchai
 ---
 
 ## 13. Modifiers and access control
-
 A modifier allows you to reuse logic before or after a function executes.
 
 ```solidity
@@ -526,7 +502,6 @@ contract AccessControl {
 ```
 
 ### Modifier execution flow
-
 ```text
 Call restrictedFunction()
            |
@@ -541,7 +516,6 @@ body at _          (access denied)
 ```
 
 Common modifier names include:
-
 - `onlyOwner` — Restricts access to the owner.
 - `nonReentrant` — Protects against certain reentrancy attacks.
 - `whenNotPaused` — Prevents execution while paused.
@@ -553,7 +527,6 @@ These are not native Solidity keywords. They are developer-defined modifiers, of
 ---
 
 ## 14. Inheritance and object-oriented programming
-
 | Keyword | Description | Used for |
 |---|---|---|
 | `is` | Inherits another contract | Code reuse |
@@ -567,7 +540,6 @@ These are not native Solidity keywords. They are developer-defined modifiers, of
 | `for` | Specifies the target type in `using` | Library integration |
 
 ### Inheritance example
-
 ```solidity
 contract Parent {
     function getValue()
@@ -593,7 +565,6 @@ contract Child is Parent {
 ```
 
 ### Interface example
-
 ```solidity
 interface IERC20 {
     function transfer(
@@ -611,7 +582,6 @@ interface IERC20 {
 Interfaces allow contracts to interact without needing the complete implementation of the other contract. This is a partial ERC-20 interface for illustration.
 
 ### Library example
-
 ```solidity
 library Math {
     function double(uint256 value)
@@ -639,9 +609,7 @@ contract Calculator {
 ---
 
 ## 15. Ethereum units and time units
-
 ### Currency units
-
 | Keyword | Value |
 |---|---|
 | `wei` | 1 wei |
@@ -655,7 +623,6 @@ uint256 minimum = 100 wei;
 ```
 
 ### Time units
-
 | Keyword | Equivalent |
 |---|---:|
 | `seconds` | 1 second |
@@ -669,7 +636,6 @@ uint256 deadline = block.timestamp + 7 days;
 ```
 
 ### Ethereum unit conversion reference
-
 | ETH | Gwei | Wei |
 |---:|---:|---:|
 | 1 | 1,000,000,000 | 1,000,000,000,000,000,000 |
@@ -680,7 +646,6 @@ uint256 deadline = block.timestamp + 7 days;
 ---
 
 ## 16. ETH transfers and low-level calls
-
 These are address properties and methods, not reserved language keywords.
 
 | Method | Description | Used for |
@@ -695,17 +660,21 @@ These are address properties and methods, not reserved language keywords.
 | `codehash` | Returns an account's code hash | Code verification |
 
 ### Reading a balance
-
 ```solidity
 uint256 balance = address(this).balance;
 ```
 
 ### Sending ETH
+The lottery uses `call{value: amount}("")` to send ETH with empty calldata. `withdraw()` checks and clears the credit before the call, then checks the transfer result. [Paid Lottery guide](paid_lottery_guide.md#7-withdraw--claim-a-credit)
 
 ```solidity
-(bool success, ) = receiver.call{value: amount}("");
-
-require(success, "Transfer failed");
+function withdraw() external {
+    uint256 amount = credit[msg.sender];
+    require(amount != 0);
+    credit[msg.sender] = 0;
+    (bool paid,) = payable(msg.sender).call{value: amount}("");
+    require(paid);
+}
 ```
 
 `call` is generally preferred over the older `transfer` and `send` methods when sending ETH, provided you implement appropriate security protections.
@@ -715,7 +684,6 @@ require(success, "Transfer failed");
 ---
 
 ## 17. Cryptography and ABI functions
-
 | Function | Description | Used for |
 |---|---|---|
 | `keccak256()` | Calculates a Keccak-256 hash | Hashing and identifiers |
@@ -730,7 +698,6 @@ require(success, "Transfer failed");
 | `abi.encodeCall()` | Encodes a type-checked function call | Safer call encoding |
 
 ### Hashing example
-
 ```solidity
 bytes32 hash = keccak256(
     abi.encode(msg.sender, amount)
@@ -742,7 +709,6 @@ Be careful when using `abi.encodePacked()` with multiple dynamic values because 
 ---
 
 ## 18. Advanced keywords
-
 | Keyword / Function | Description | Used for |
 |---|---|---|
 | `assembly` | Allows inline Yul code | Low-level EVM operations |
@@ -752,7 +718,6 @@ Be careful when using `abi.encodePacked()` with multiple dynamic values because 
 | `selfdestruct` | Transfers remaining ETH with restricted contract-deletion behavior | Deprecated legacy functionality |
 
 ### Unchecked arithmetic
-
 ```solidity
 unchecked {
     counter++;
@@ -766,9 +731,7 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 ---
 
 ## 19. Operators
-
 ### Arithmetic operators
-
 | Operator | Meaning | Example |
 |---|---|---|
 | `+` | Addition | `a + b` |
@@ -781,7 +744,6 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 | `--` | Decrement | `a--` |
 
 ### Comparison operators
-
 | Operator | Meaning |
 |---|---|
 | `==` | Equal to |
@@ -792,7 +754,6 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 | `<=` | Less than or equal to |
 
 ### Logical operators
-
 | Operator | Meaning |
 |---|---|
 | `&&` | Logical AND |
@@ -801,7 +762,6 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 | `? :` | Ternary conditional |
 
 ### Bitwise operators
-
 | Operator | Meaning |
 |---|---|
 | `&` | Bitwise AND |
@@ -812,7 +772,6 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 | `>>` | Right shift |
 
 ### Assignment operators
-
 | Operator | Equivalent |
 |---|---|
 | `=` | `a = b` |
@@ -825,7 +784,6 @@ Advanced features such as `transient` depend on compiler and EVM compatibility. 
 ---
 
 ## 20. Complete practical smart contract
-
 The following educational contract combines many of the keywords covered above into a simple ETH vault.
 
 ```solidity
@@ -938,7 +896,6 @@ contract SimpleVault {
 ```
 
 ### Keywords used in this contract
-
 | Keyword | Purpose |
 |---|---|
 | `contract` | Creates the vault |
@@ -958,9 +915,7 @@ contract SimpleVault {
 | `call` | Transfers ETH to the withdrawing user |
 
 ### Checks-Effects-Interactions pattern
-
 This example uses the **Checks-Effects-Interactions pattern**:
-
 1. **Checks:** Validate input and permissions.
 2. **Effects:** Update contract state.
 3. **Interactions:** Perform external calls.

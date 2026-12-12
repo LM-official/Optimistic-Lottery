@@ -3,6 +3,8 @@ pragma solidity ^0.8.22;
 
 contract OptLottery {
     // Declaration of state variables
+
+    // Store each participant's commitment, opening, and status flags
     struct Participant {
         bytes32 commitment;
         uint256 opening;
@@ -10,11 +12,14 @@ contract OptLottery {
         bool opened;
         bool complained;
     }
-    mapping(address => Participant) internal participants;
-    address[] private committers; // Used for clearing the previous round
-    address[] internal revealed;  // Used for computing the winner
-    uint256 internal compCount;   // Number of complaints in the current round
 
+    // Map addresses to their participant records
+    mapping(address => Participant) internal participants;
+    address[] private committers; // Track committers for round cleanup
+    address[] internal revealed;  // Track reveal order for the draw
+    uint256 internal compCount;   // Count unresolved complaints in the current round
+
+    // Lottery timing and round status
     uint64 internal immutable period;
     uint64 internal startTime;
     uint64 internal revealTime;
@@ -38,6 +43,7 @@ contract OptLottery {
 
     // Anyone can start a new lottery when the previous round has ended or before the first round
     function startLottery() public {
+        // The lottery can start only when no round is active
         require(!active);
         // Clear the previous round for every user who committed, including those who never revealed
         for (uint256 i = 0; i < committers.length; i++) {
@@ -47,11 +53,11 @@ contract OptLottery {
         delete committers;
         delete revealed;
         compCount = 0;
-        winner = address(0); // default winner address (dummy player)
+        winner = address(0); // The zero address represents a round without a winner
 
-        // Users can send their commitments from this time
-        // Ensure that the current timestamp fits in a uint64 to avoid overflow
+        // Ensure that the timestamp fits in a uint64 before casting
         require(block.timestamp <= type(uint64).max);
+        // From startTime, users can submit commitments
         startTime = uint64(block.timestamp);
         // From revealTime, users can reveal their values
         revealTime = startTime + period;
@@ -67,28 +73,31 @@ contract OptLottery {
     // A user can send one commitment per round
     function commit(bytes32 y) public during(startTime, revealTime) {
         Participant storage player = participants[msg.sender];
-        // Can commit only once per round
+        // Require that the user has yet to commit this round
         require(!player.committed);
-        // Update commmit status variables
+        // Record the commitment and track the committer
         player.committed = true;
         player.commitment = y;
-        committers.push(msg.sender); 
+        committers.push(msg.sender);
     }
 
-    // A user who sent a commitment can reveal a value once. Its hash is checked only if someone complains
+    // A user who sent a commitment can reveal a value once
+    // The opening is checked against the commitment only if someone complains
     function reveal(uint256 rev) public during(revealTime, complainTime) {
         Participant storage player = participants[msg.sender];
-        // Can reveal only if committed and not yet opened
+        // Require a commitment that has yet to be opened
         require(player.committed && !player.opened);
+        // Record the opening and track the revealer
         player.opened = true;
         player.opening = rev;
         revealed.push(msg.sender);
     }
 
-    // Any user can challenge an incorrect opening. Each opening can be challenged only once
+    // Check and record a complaint during the complaint phase
+    // Any user can challenge an incorrect opening once
     function complain(address usr) public during(complainTime, resolveTime) {
         Participant storage player = participants[usr];
-        // Can complain only if the user opened and has not been complained yet
+        // Require an opening that has yet to be challenged
         require(player.opened && !player.complained);
         // Verify that the opening is incorrect by comparing the hash of the revealed value with the commitment
         require(keccak256(abi.encode(player.opening)) != player.commitment);
@@ -99,7 +108,7 @@ contract OptLottery {
     // The user whose opening was challenged can clear the complaint by providing the correct value
     function resolve(uint256 rev) public during(resolveTime, endTime) {
         Participant storage player = participants[msg.sender];
-        // The user can resolve only if they have been complained about
+        // Require an unresolved complaint against the caller's opening
         require(player.complained);
         // Verify that the provided value matches the commitment
         require(keccak256(abi.encode(rev)) == player.commitment);
@@ -112,19 +121,19 @@ contract OptLottery {
     function endLottery() public {
         // The lottery can be closed only if it is active and the end time has been reached
         require(active && block.timestamp >= endTime);
-        uint256 count = revealed.length; // Player count based on revealed values
-        
-        // If there are revealed values and no unresolved complaints, compute the winner
-        // Else the winner remains the default address (dummy player)
-        if (count > 0 && compCount == 0) {
-            uint256 index = 0;
-            // Add the openings modulo the number of revealers to avoid overflow
-            for (uint256 i = 0; i < count; i++) {
-                index = addmod(index, participants[revealed[i]].opening, count); // += value % mod
-            }
-            // Getting the winner based on the sum of revealed values modulo the number of revealers
-            winner = revealed[index];
-        }
+        // Allow a new round to start
         active = false;
+
+        uint256 count = revealed.length; // Count only participants who revealed a value
+        // Leave the winner at the zero address for an empty round or unresolved complaints
+        if (count == 0 || compCount != 0) return;
+
+        uint256 index = 0;
+        // Add the openings modulo the number of revealers to avoid overflow
+        for (uint256 i = 0; i < count; i++) {
+            index = addmod(index, participants[revealed[i]].opening, count);
+        }
+        // Select the winner at the computed position in the reveal order
+        winner = revealed[index];
     }
 }

@@ -1,6 +1,6 @@
 # Security in Software Applications 2026/2027
 ## Project
-The project can be done by a single student or a group of two students. A single student is required to complete only the first part, whereas a group of two is required to do both parts. You must use Echidna as a property-based fuzzing tool: <https://github.com/crytic/echidna>.
+The project can be done by a single student or a group of 2 students. A single student is required to complete only the first part, whereas a group of 2 is required to do both parts. You must use Echidna as a property-based fuzzing tool: <https://github.com/crytic/echidna>.
 
 You can modify the code with the online or client version of Remix IDE: <https://app.remix.live/>.
 
@@ -9,7 +9,7 @@ The student(s) can earn up to 6 points added to the final grade.
 ---
 
 ## Optimistic Lottery
-### Part 1 (Single student/Group of two)
+### Part 1 (Single student/Group of 2)
 Players can run an optimistic lottery system within an Ethereum blockchain. Such a lottery is managed inside the `OptLottery` contract in [`OptLotteryBEFORE.sol`](../src/part1/before/OptLotteryBEFORE.sol).
 
 This lottery system is based on a commit-reveal-complain protocol where:
@@ -26,11 +26,11 @@ This lottery system is based on a commit-reveal-complain protocol where:
 
 It is important that you thoroughly review the contract to ensure it includes all the properties required to guarantee the security of an optimistic lottery execution.
 
-**Note:** The commitment phase ensures that participants commit their contributions before learning others' contributions. Specifically, participant $i$ publishes a commitment $c_i = \text{keccak256}(x_i)$ and reveals $x_i$ only after the commitment phase has ended. The commitment satisfies two security properties: hiding and binding.
+**Note:** The commitment phase ensures that participants commit their contributions before learning others' contributions. Specifically, participant $i$ publishes a commitment $c_i = \text{keccak256}(x_i)$ and reveals $x_i$ only after the commitment phase has ended. The commitment satisfies 2 security properties: hiding and binding.
 
 Assuming that each honest participant samples a 256-bit string $x_i$ uniformly at random, and that Keccak256 is modeled as a random oracle, the commitment hides $x_i$. Other participants therefore cannot extract information about $x_i$ from $c_i$ to bias their own contributions in their favor before committing.
 
-Collision resistance provides the binding property: a malicious participant cannot efficiently produce two distinct openings $x_i \neq x_i'$ such that $\text{keccak256}(x_i) = \text{keccak256}(x_i') = c_i.$
+Collision resistance provides the binding property: a malicious participant cannot efficiently produce 2 distinct openings $x_i \neq x_i'$ such that $\text{keccak256}(x_i) = \text{keccak256}(x_i') = c_i.$
 
 Once its commitment is fixed, the participant cannot change its contribution after observing the values revealed by the others during the reveal phase.
 
@@ -38,7 +38,7 @@ Generating commitments and openings independently at random is ineffective for t
 
 The harness should also check for incorrect openings.
 
-### Part 2 (Group of two)
+### Part 2 (Group of 2)
 The current version does not handle payments. Your task is to provide a payment-enabled version of the lottery where:
 - Users have to pay 0.1 ETH to participate in the lottery (to commit).
 - If a complaint is valid (the opening provided during the revealing phase was incorrect), the user filing the complaint receives back the GAS fee paid to run the complaint function, together with a compensation of 0.01 ETH. Such costs are charged to the participant who provided the incorrect opening.
@@ -49,7 +49,7 @@ You should define Echidna properties and run the harness tests as well.
 ---
 
 ## Hints
-- It is easiest to introduce one invariant at a time, then fix the errors detected and only then move on to the next one.
+- It is easiest to introduce 1 invariant at a time, then fix the errors detected and only then move on to the next one.
 - If the tool produces some warnings, i.e., if the tool thinks that some property is not satisfied by the code, this can have several causes:
   - There is an error in the code. For example, an assignment to some field may be missing.
   - There is an error in the specification. For example, maybe you have considered an "and" in a specification where you meant "or", maybe you have written $>$ when you meant $\geq$ in some constraints.

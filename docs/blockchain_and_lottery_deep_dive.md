@@ -1,5 +1,4 @@
 # Blockchain, Ethereum and the OptLottery Application
-
 > A beginner-friendly guide to what a blockchain is, how it works, and why it is used to implement a lottery in Solidity.
 
 **Reference application:** `OptLotteryBEFORE.sol`, contract `OptLottery`, written for Solidity `^0.8.22`.
@@ -9,7 +8,6 @@ This guide introduces blockchain concepts from scratch and connects them directl
 ---
 
 ## Table of contents
-
 1. [What is a blockchain?](#1-what-is-a-blockchain)
 2. [Traditional databases vs blockchains](#2-traditional-databases-vs-blockchains)
 3. [How a block is created and linked](#3-how-a-block-is-created-and-linked)
@@ -23,10 +21,10 @@ This guide introduces blockchain concepts from scratch and connects them directl
 11. [How Solidity interacts with a blockchain](#11-how-solidity-interacts-with-a-blockchain)
 12. [Why use a blockchain for a lottery?](#12-why-use-a-blockchain-for-a-lottery)
 13. [The commit–reveal protocol](#13-the-commitreveal-protocol)
-14. [The five phases of OptLottery](#14-the-five-phases-of-optlottery)
-15. [A complete example with three participants](#15-a-complete-example-with-three-participants)
+14. [The 5 phases of OptLottery](#14-the-5-phases-of-optlottery)
+15. [A complete example with 3 participants](#15-a-complete-example-with-3-participants)
 16. [What blockchain does and does not guarantee](#16-what-blockchain-does-and-does-not-guarantee)
-17. [Limitations of the current application](#17-limitations-of-the-current-application)
+17. [Limitations of the original application](#17-limitations-of-the-original-application)
 18. [On-chain vs off-chain components](#18-on-chain-vs-off-chain-components)
 19. [Glossary](#19-glossary)
 20. [Summary and references](#20-summary-and-references)
@@ -34,7 +32,6 @@ This guide introduces blockchain concepts from scratch and connects them directl
 ---
 
 ## 1. What is a blockchain?
-
 A **blockchain** is a shared ledger: a record of transactions maintained by a network of computers rather than exclusively by a single database administrator.
 
 A ledger is simply a record of activity. A bank, for example, keeps a ledger of deposits, transfers and withdrawals. A public blockchain such as Ethereum allows independent computers to verify a common record according to agreed rules.
@@ -48,7 +45,6 @@ The name comes from the way transactions are grouped into **blocks** and the way
 Each arrow means that a later block references the hash of an earlier block. This makes unauthorized changes to accepted history detectable.
 
 A blockchain combines several ideas:
-
 | Concept | Meaning |
 |---|---|
 | Distributed ledger | Multiple computers maintain or verify a shared record. |
@@ -60,13 +56,11 @@ A blockchain combines several ideas:
 Not all blockchains are public or equally decentralized. This guide focuses on the public Ethereum-style environment for which the Solidity lottery is designed.
 
 ### Why this matters for OptLottery
-
 Rather than trusting a lottery operator to maintain the list of participants and decide the result, users can submit transactions to a shared network. The smart contract records commitments, revelations, complaints and the resulting winner according to its programmed rules.
 
 ---
 
 ## 2. Traditional databases vs blockchains
-
 In a conventional online lottery, participants send entries to a server. The server stores them in a database and runs software to select a winner.
 
 ```text
@@ -94,7 +88,7 @@ Blockchain application
 
 | Property | Traditional database | Public Ethereum blockchain |
 |---|---|---|
-| Control | Usually one organization | Shared protocol and independent network participants |
+| Control | Usually 1 organization | Shared protocol and independent network participants |
 | Writes | Authorized database operations | Valid transactions and contract rules |
 | History | Administrators may be able to edit it | Accepted history becomes increasingly difficult to reverse |
 | Visibility | Configurable, often private | On-chain transactions and state are generally public |
@@ -102,16 +96,14 @@ Blockchain application
 | Speed and cost | Often fast and inexpensive | Transactions require inclusion in blocks and pay fees |
 | Corrections | Administrators may directly fix records | Corrections require permitted transactions or other explicitly designed mechanisms |
 
-A blockchain is not automatically better than a database. It is most useful where multiple parties need a verifiable shared record and do not want one operator to have unilateral control over that record.
+A blockchain is not automatically better than a database. It is most useful where multiple parties need a verifiable shared record and do not want 1 operator to have unilateral control over that record.
 
 ---
 
 ## 3. How a block is created and linked
-
 A block groups transactions and contains information that commits to the resulting state and links to the previous block.
 
 A simplified representation is:
-
 ```text
 Block N
 +----------------------------------+
@@ -129,7 +121,6 @@ Block N
 Actual Ethereum blocks have a more detailed structure. The diagram is a conceptual model, not an exact Ethereum block format.
 
 Suppose a block includes these lottery transactions:
-
 | Transaction | Action |
 |---|---|
 | 1 | Alice calls `commit(...)`. |
@@ -145,7 +136,6 @@ This is why blockchains are described as **tamper-resistant** rather than litera
 ---
 
 ## 4. Cryptographic hashing
-
 A cryptographic hash function transforms input data into a fixed-length output called a **hash** or **digest**.
 
 ```text
@@ -155,27 +145,23 @@ Input data --> Hash function --> Fixed-length digest
 Ethereum uses Keccak-256 extensively. Solidity exposes it through `keccak256()`, which returns a 32-byte value (`bytes32`).
 
 Useful properties of cryptographic hashing include:
-
 | Property | Explanation |
 |---|---|
 | Deterministic | Exactly the same input produces the same digest. |
 | Fixed-length output | Keccak-256 always produces 256 bits. |
 | Preimage resistance | Given a hash, finding an input that produces it should be computationally difficult for suitable inputs. |
-| Collision resistance | Finding two distinct inputs with the same digest should be computationally difficult. |
+| Collision resistance | Finding 2 distinct inputs with the same digest should be computationally difficult. |
 | Avalanche effect | A small input change typically produces a very different digest. |
 
 A hash is **not encryption**. There is no decryption key to recover the original message. However, an attacker can guess an input, hash the guess and compare it with the original digest. Hashing a small number does not make it secret.
 
 ### How the lottery uses hashing
-
 The supplied contract checks a revealed number using:
-
 ```solidity
 keccak256(abi.encode(rev))
 ```
 
-This expression performs two operations:
-
+This expression performs 2 operations:
 1. `abi.encode(rev)` converts the unsigned integer `rev` into the standard Ethereum ABI byte representation.
 2. `keccak256(...)` computes the digest of those bytes.
 
@@ -190,21 +176,17 @@ The lottery hash is used to verify an opening. It is distinct from the hashes th
 ---
 
 ## 5. Nodes, decentralization and consensus
-
 ### Nodes
-
 A node is a computer running blockchain software. Depending on its role and configuration, it can receive transactions, verify blocks, maintain state or provide access to blockchain information.
 
 Ethereum full nodes independently verify execution and consensus rules. They do not have to trust a lottery website's claim about the contract result.
 
 ### Consensus
-
 Consensus is the mechanism through which the network agrees on an accepted blockchain history. Without consensus, different computers could accept different transaction orders or incompatible versions of the lottery state.
 
 Ethereum uses **Proof of Stake (PoS)**. Validators lock ETH as stake and participate in proposing and attesting to blocks. Protocol rules determine the canonical chain and finality; certain forms of validator misconduct can result in penalties.
 
 A simplified view:
-
 ```text
 User transactions
        |
@@ -221,13 +203,11 @@ Accepted chain and eventual finality
 Bitcoin's Proof of Work uses a different mechanism, based on computational work. The OptLottery contract itself does not implement either consensus mechanism: it relies on the chain on which it is deployed.
 
 ### Consensus is not lottery fairness
-
 Ethereum validators agree on valid execution and transaction ordering. They do not decide whether `OptLottery` is a well-designed or fair lottery. If the contract permits an unfair action, the network can faithfully execute that action.
 
 ---
 
 ## 6. Ethereum and the Ethereum Virtual Machine
-
 Ethereum is a blockchain platform that supports programmable applications called smart contracts. Ether (ETH) is its native asset and is used, among other things, to pay transaction fees.
 
 The **Ethereum Virtual Machine (EVM)** is the execution environment for smart contract bytecode. Solidity is a high-level language that a compiler translates into bytecode and related deployment information.
@@ -260,9 +240,7 @@ Deterministic execution also means that ordinary private server-side randomness 
 ---
 
 ## 7. Accounts, wallets and digital signatures
-
-Ethereum has two basic kinds of accounts:
-
+Ethereum has 2 basic kinds of accounts:
 | Account type | Description |
 |---|---|
 | Externally owned account (EOA) | Controlled by a cryptographic private key; can authorize transactions. |
@@ -281,21 +259,18 @@ Private key --> Public key --> Ethereum address
 The private key must remain secret. A digital signature lets the network verify authorization without the user publishing that private key.
 
 ### Identity in OptLottery
-
 The contract associates commitments with the immediate caller's address:
-
 ```solidity
 commits[msg.sender] = y;
 ```
 
 Here `msg.sender` identifies the account that directly called the function. If Alice calls from her EOA, it is Alice's address. If she calls through an intermediary smart contract, it is that intermediary's address.
 
-An address is not proof of a real-world identity. One person can control several addresses. The supplied lottery does not implement one-person-one-entry identity verification.
+An address is not proof of a real-world identity. 1 person can control several addresses. The supplied lottery does not implement one-person-one-entry identity verification.
 
 ---
 
 ## 8. How transactions work
-
 A transaction is an authorized instruction submitted to the blockchain. For a state-changing contract function, the transaction normally contains a destination contract address, encoded function arguments, fee information, a nonce and a signature.
 
 Consider Alice submitting a lottery commitment.
@@ -316,7 +291,6 @@ The transaction is not guaranteed to execute immediately or in the order Alice e
 The contract records the commitment using the mapping assignment `commits[msg.sender] = y` only if execution succeeds.
 
 ### Transactions vs read-only calls
-
 | State-changing transaction | Read-only simulation (`eth_call`) |
 |---|---|
 | Submitted to the network for inclusion | Typically executed locally by a node |
@@ -331,11 +305,9 @@ If `require(...)` fails, the call reverts. In a direct transaction to the lotter
 ---
 
 ## 9. Gas and transaction fees
-
 **Gas** measures the computational resources needed to execute Ethereum operations. Reading storage, writing storage, hashing and looping all have gas costs. Fees compensate for network resources and help prevent unlimited computation.
 
 On Ethereum, a transaction's execution fee is generally:
-
 ```text
 Gas used × effective gas price
 ```
@@ -349,9 +321,7 @@ The effective gas price includes a protocol base fee and a priority fee under th
 | ETH | 1,000,000,000,000,000,000 wei |
 
 ### Gas in OptLottery
-
 The winner calculation iterates over every entry in the `revealed` array:
-
 ```solidity
 uint total = 0;
 for (uint i = 0; i < revealed.length; i++)
@@ -362,16 +332,14 @@ If the array contains 10 entries, the loop runs 10 times. If it contains 10,000 
 
 With sufficiently many entries the finalization transaction could exceed practical or protocol gas limits. The present code also permits duplicate entries and never clears the array, making this risk worse over repeated rounds.
 
-Gas is one reason why smart contracts must be designed differently from ordinary server applications.
+Gas is 1 reason why smart contracts must be designed differently from ordinary server applications.
 
 ---
 
 ## 10. What is a smart contract?
-
 A smart contract is a program deployed on a blockchain. Its code specifies how callers can inspect or change its state. It is not necessarily a legal contract.
 
 A small Solidity example:
-
 ```solidity
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.22;
@@ -388,7 +356,6 @@ contract Counter {
 When a user submits a successful transaction calling `increment()`, the EVM increments `count` and the network accepts the updated state. The `public` variable automatically exposes a getter function.
 
 Important characteristics:
-
 - The rules are in deployed bytecode, which nodes can execute and verify.
 - Contract state persists between transactions.
 - Ordinary deployed code cannot simply be edited in place by a website administrator. Some systems deliberately implement upgrade mechanisms; `OptLottery` has none in the supplied source.
@@ -400,7 +367,6 @@ Important characteristics:
 ---
 
 ## 11. How Solidity interacts with a blockchain
-
 The supplied contract contains several Solidity features that directly connect its logic to the blockchain.
 
 | Code | Blockchain meaning |
@@ -425,8 +391,8 @@ These state variables persist in contract storage. Because they have no explicit
 Likewise, `block.timestamp` is a consensus-constrained timestamp, not an independent precise wall clock. Transactions execute only when included, so the contract should not promise exact execution at a deadline.
 
 ---
-## 12. Why use a blockchain for a lottery?
 
+## 12. Why use a blockchain for a lottery?
 A lottery involves participants who may not trust one another or a central organizer. They need a way to agree on which entries were submitted, which rules apply and how the winner was determined.
 
 A blockchain can provide a common, independently verifiable environment for this process.
@@ -435,7 +401,7 @@ A blockchain can provide a common, independently verifiable environment for this
 |---|---|---|
 | Record entries | Accepted transactions and contract state provide a shared record. | The contract must define valid entries and enforce deadlines. |
 | Prevent unilateral changes | There is no ordinary database administrator who can simply edit the deployed contract's storage. | Functions must not permit unauthorized or unintended changes. |
-| Verify participation | Calls are associated with authenticated blockchain addresses. | The application must decide whether one address equals one entry. |
+| Verify participation | Calls are associated with authenticated blockchain addresses. | The application must decide whether 1 address equals 1 entry. |
 | Calculate a winner | The EVM executes the same selection algorithm for verifying nodes. | The algorithm must actually be fair and manipulation-resistant. |
 | Resolve disputes | Participants can submit verifiable evidence to contract functions. | Complaint and resolution logic must be correct. |
 | Audit the result | Observers can inspect transaction history and state. | The application should expose useful getters and events. |
@@ -443,17 +409,24 @@ A blockchain can provide a common, independently verifiable environment for this
 The central idea is to replace some trust in an organizer with trust in publicly verifiable rules, cryptography and the underlying network. This is often called **trust minimization**. It does not mean that no assumptions or risks remain.
 
 ### Does this particular lottery hold money?
+The original and corrected Part 1 contracts select a winning address. On an Ethereum network, callers pay transaction fees to execute their actions. Those network fees are separate from the lottery itself.
 
-No. The supplied `OptLottery` code is a winner-selection mechanism. It contains no payable entry function, ticket price, prize pool or payout function. Participants pay network transaction fees when using a real Ethereum network, but the code does not collect those fees as a lottery prize.
+Part 2 adds a payable entry of 0.1 ETH and a separate 0.02 ETH reveal bond. A successful draw credits the winner with the entry fees. A valid complaint credits the caller with compensation and a capped gas refund taken from the challenged participant's bond. Prizes, refunds and rewards are claimed through `withdraw()`. [Paid Lottery guide](paid_lottery_guide.md)
 
-If a prize mechanism is added later, the contract could potentially enforce transparent entry payments and payouts. Those features would require additional design, testing and security analysis.
+```solidity
+function withdraw() external {
+    uint256 amount = credit[msg.sender];
+    require(amount != 0);
+    credit[msg.sender] = 0;
+    (bool paid,) = payable(msg.sender).call{value: amount}("");
+    require(paid);
+}
+```
 
 ---
 
 ## 13. The commit–reveal protocol
-
 ### Why is randomness difficult on a blockchain?
-
 A traditional application can obtain random numbers privately on a server. But participants may not be able to verify that the server generated them honestly.
 
 A public smart contract has a different challenge. Its execution must be deterministic and verifiable, while its ordinary state and transaction inputs are public. It cannot simply call a private random-number function and have every node independently generate the same trustworthy result.
@@ -461,16 +434,13 @@ A public smart contract has a different challenge. Its execution must be determi
 A **commit–reveal protocol** attempts to address this problem by letting participants choose secret values and commit to them before they are disclosed.
 
 ### Stage A: Commitment
-
 Alice privately chooses a number `r` and computes its hash `h`:
-
 ```text
 r = secret integer
 h = Keccak256(ABI_encode(r))
 ```
 
 Alice sends `h` to the contract, not `r`:
-
 ```solidity
 function commit(bytes32 y) public {
     require(block.timestamp >= startTime);
@@ -481,9 +451,7 @@ function commit(bytes32 y) public {
 The intended property is that Alice is bound to the committed number while other participants cannot feasibly discover it in advance. This depends on the security of the hash, sufficiently unpredictable secret inputs and rules preventing Alice from replacing her commitment later.
 
 ### Stage B: Revelation
-
 After commitments should have closed, Alice publishes the original number by calling:
-
 ```solidity
 function reveal(uint256 rev) public {
     require(block.timestamp >= revealTime);
@@ -493,7 +461,6 @@ function reveal(uint256 rev) public {
 ```
 
 A verifier can then hash the revealed number and compare it with the original commitment:
-
 ```solidity
 keccak256(abi.encode(rev)) == commits[usr]
 ```
@@ -516,8 +483,21 @@ Publish h ------------------> Compare with stored h
                            Match / mismatch
 ```
 
-### Hiding and binding
+### Stage C — Resolve a disputed opening
+Once the resolution window begins, a participant can submit an opening. The original contract replaces the stored opening and decrements the complaint count when the hash matches the commitment.
 
+```solidity
+function resolve(uint rev) public {
+  require(block.timestamp >= resolveTime);
+  if (keccak256(abi.encode(rev))==commits[msg.sender]) {
+    complaints[msg.sender] = false;
+    reveals[msg.sender] = rev;
+    compCount--;
+  }
+}
+```
+
+### Hiding and binding
 | Property | Meaning in the intended protocol |
 |---|---|
 | Hiding | Other participants should not be able to learn the secret before revelation. |
@@ -531,27 +511,36 @@ The present code does not prevent this behavior.
 
 ---
 
-## 14. The five phases of OptLottery
-
-The constructor stores the phase duration, `period`, in seconds. Calling `startLottery()` initializes the timestamps:
+## 14. The 5 phases of OptLottery
+The constructor stores the phase duration, `period`, in seconds. Calling `startLottery()` initializes the timestamps.
 
 ```solidity
-startTime = block.timestamp;
-revealTime = startTime + period;
-complainTime = revealTime + period;
-resolveTime = complainTime + period;
-endTime = resolveTime + period;
+constructor(uint p) {
+  period = p;
+  startTime = 0;
+  endTime = 0;
+  complainTime = 0;
+  compCount = 0;
+}
+
+function startLottery() public {
+  require (startTime == 0);
+  startTime = block.timestamp;
+  revealTime = startTime+period;
+  complainTime = revealTime+period;
+  resolveTime = complainTime+period;
+  endTime = resolveTime+period;
+}
 ```
 
 If `t0` is the timestamp at which a lottery starts and `p` is the period, the intended schedule is:
-
 ```text
  t0          t0+p        t0+2p       t0+3p       t0+4p
   |------------|------------|------------|------------|---->
       COMMIT        REVEAL      COMPLAIN      RESOLVE     END
 ```
 
-There are four waiting intervals of length `p`, followed by eligibility for finalization.
+There are 4 waiting intervals of length `p`, followed by eligibility for finalization.
 
 | Phase | Function | Intended time window | Intended purpose |
 |---|---|---|---|
@@ -562,12 +551,10 @@ There are four waiting intervals of length `p`, followed by eligibility for fina
 | Resolve | `resolve(rev)` | `[t0+3p, t0+4p)` | Supply the correct opening. |
 | End | `endLottery()` | From `t0+4p` onward | Compute the winner, ideally only if unresolved complaints are absent. |
 
-The intervals above describe the intended protocol, **not the time restrictions actually enforced** by the supplied code. Its phase functions check only lower time boundaries, so earlier functions remain callable in later phases. The initially zero timestamps also allow several phase functions to be called before the first round starts.
+The intervals above describe the intended protocol, **not the time restrictions actually enforced** by the supplied code. Its phase functions check only lower time boundaries, so earlier functions remain callable in later phases. The initially 0 timestamps also allow several phase functions to be called before the first round starts.
 
 ### Example of time scheduling
-
 If `p = 60` seconds and the start transaction executes at 12:00:00:
-
 | Phase | Earliest intended start |
 |---|---|
 | Commit | 12:00:00 |
@@ -582,16 +569,13 @@ The start and finalization functions are public and have no owner restriction. T
 
 ---
 
-## 15. A complete example with three participants
-
+## 15. A complete example with 3 participants
 This example illustrates a successful single round under cooperative behavior. Small numbers are used only to make the arithmetic understandable; they are not secure secrets. Hashes are represented symbolically rather than inventing hexadecimal values.
 
 ### Step 1: Start the round
-
 Someone calls `startLottery()`. The contract records the start timestamp and computes the reveal, complaint, resolution and end timestamps.
 
 ### Step 2: Participants commit
-
 | Participant | Private number (not published yet) | Public commitment |
 |---|---:|---|
 | Alice | 7 | `H(7)` |
@@ -601,7 +585,6 @@ Someone calls `startLottery()`. The contract records the start timestamp and com
 Here `H(x)` means `keccak256(abi.encode(uint256(x)))`. Each participant submits only their own hash in a separate `commit()` transaction. The contract stores the resulting association in `commits`.
 
 ### Step 3: Participants reveal
-
 Assume the participants reveal in the order Alice, Bob, Carol and each submits exactly once. Their transactions execute in that same order.
 
 ```text
@@ -615,31 +598,34 @@ reveals[Carol] = 19
 Because transaction order is part of the blockchain history, observers can determine the resulting array order. It may differ from the order in which the users originally clicked a button in a frontend.
 
 ### Step 4: Check openings and allow disputes
-
-An observer can compare each original commitment with the hash of the corresponding revealed number. All three openings are correct in this example. Assume no complaints are submitted.
+An observer can compare each original commitment with the hash of the corresponding revealed number. All 3 openings are correct in this example. Assume no complaints are submitted.
 
 The intended protocol provides complaint and resolution phases to handle incorrect openings. In the actual contract, the winner calculation does not check whether complaints remain unresolved.
 
 ### Step 5: Calculate the winner
-
-After `endTime`, someone calls `endLottery()`. The contract executes:
+Once the round reaches `endTime`, someone calls `endLottery()` to record the winner.
 
 ```solidity
-uint total = 0;
-for (uint i = 0; i < revealed.length; i++)
-    total += reveals[revealed[i]];
-winner = revealed[total % revealed.length];
+function endLottery() public {
+  require(block.timestamp >= endTime);
+  uint total = 0;
+  for (uint i = 0; i < revealed.length; i++)
+    total+= reveals[revealed[i]];
+  winner = revealed[total%revealed.length];
+  startTime = 0;
+  revealTime=0;
+  endTime = 0;
+}
 ```
 
 The steps are:
-
 ```text
 Total = 7 + 11 + 19 = 37
 Number of entries = 3
 Index = 37 % 3 = 1
 ```
 
-The `%` operator calculates the remainder of integer division. Array indices start at zero.
+The `%` operator calculates the remainder of integer division. Array indices start at 0.
 
 | Index | Participant |
 |---:|---|
@@ -652,13 +638,11 @@ The contract stores **Bob** in `winner`, because `revealed[1]` is Bob's address.
 All verifying nodes agree on this result when given the same preceding state and execution context. However, the arithmetic only demonstrates deterministic winner selection. It does not prove that the inputs, the ordering or the resulting odds are fair.
 
 ### What has been recorded on-chain?
-
 The transaction history includes the start, commitment, revelation and finalization calls. The resulting contract state includes the stored winner. There is no dedicated winner event or public `winner` getter in the supplied version, so a user-facing application would need additional tooling or contract changes to display it conveniently.
 
 ---
 
 ## 16. What blockchain does and does not guarantee
-
 | Blockchain can provide | Blockchain does not automatically provide |
 |---|---|
 | A common, verifiable transaction history | A guarantee that the lottery rules are correct |
@@ -671,44 +655,44 @@ The transaction history includes the start, commitment, revelation and finalizat
 | The ability to verify a recorded winner | A guarantee that a prize exists or will be paid |
 
 ### Transparency and fairness are different
-
 If a lottery calculates a winner with a biased algorithm, putting it on a blockchain may make that algorithm and its execution easier to inspect. It does not remove the bias.
 
 Similarly, if someone sends an invalid opening but the contract accepts it, the blockchain will record the accepted operation. Nodes check the protocol and the deployed program's rules, not the organizer's intended rules as described in source-code comments.
 
 ### Immutability and correctness are different
-
 A historical transaction is difficult to reverse after finality, but state variables can still change through valid contract functions. In this application, a caller can overwrite their own commitment because the code explicitly permits the assignment. That is a permitted state change, not a successful attack against blockchain cryptography.
 
 ---
 
-## 17. Limitations of the current application
-
+## 17. Limitations of the original application
 The following observations are based on direct inspection of the supplied `OptLotteryBEFORE.sol`. They are not a formal security audit. The original source has not been modified, compiled or executed for this guide.
 
 | Source location | Observation | Why it matters |
 |---|---|---|
-| Lines 21–29 | `period` can be zero. | Intended phase separation can disappear. |
+| Lines 21–29 | `period` can be 0. | Intended phase separation can disappear. |
 | Lines 49–79 | Phase functions have lower time bounds only and no explicit active-round requirement. | Calls can occur outside intended phases, including some before the first round starts. |
 | Lines 49–52 | Commitments can be overwritten. | A participant is not necessarily bound to a value chosen before revelation. |
 | Lines 55–60 | Reveal calls need not prove a prior valid commitment, and every call appends an address. | Uncommitted or invalid values can enter the calculation; duplicates can distort it. |
-| Lines 63–69 | The hash mismatch `if` statement has an empty body. The next two statements execute regardless of the comparison. | Even a correct opening can be complained about; repeat complaints also inflate `compCount`. |
-| Lines 72–78 | Resolution does not require an active complaint. | The counter can become inconsistent, and decrementing zero reverts under Solidity 0.8 checked arithmetic. |
+| Lines 63–69 | The hash mismatch `if` statement has an empty body. The next 2 statements execute regardless of the comparison. | Even a correct opening can be complained about; repeat complaints also inflate `compCount`. |
+| Lines 72–78 | Resolution does not require an active complaint. | The counter can become inconsistent, and decrementing 0 reverts under Solidity 0.8 checked arithmetic. |
 | Lines 82–91 | Finalization never checks `compCount`. | Unresolved complaints do not prevent winner selection, despite the comment above the function. |
-| Lines 84–87 | There is no check for a nonempty `revealed` array. | If there are no entries, modulo by zero causes the transaction to revert. |
+| Lines 84–87 | There is no check for a nonempty `revealed` array. | If there are no entries, modulo by 0 causes the transaction to revert. |
 | Lines 84–86 | The sum uses checked arithmetic and a loop over all entries. | Very large values can overflow and many entries can make execution too expensive. |
-| Lines 87–90 | The contract resets only three timestamps. It does not clear the participant array, mappings or complaint count. | Data from old rounds can affect future rounds. |
+| Lines 87–90 | The contract resets only 3 timestamps. It does not clear the participant array, mappings or complaint count. | Data from old rounds can affect future rounds. |
 | Across the contract | No mechanism forces participants to reveal or penalizes withholding; input order and entries can be manipulated. | Deterministic execution does not guarantee unbiased selection. |
 | Across the contract | No public getters for state, no dedicated events and no prize logic. | Interfaces, monitoring and real-money operation require more work. |
 
 ### Example: an incorrect complaint check
-
-The source contains:
+The original `complain()` has an empty `if` body.
 
 ```solidity
-if (keccak256(abi.encode(rev)) != commits[usr]) {}
+function complain(address usr) public {
+  require(block.timestamp >= complainTime);
+  uint rev = reveals[usr];
+  if (keccak256(abi.encode(rev))!=commits[usr]) {}
     complaints[usr] = true;
     compCount++;
+}
 ```
 
 The `{}` is an empty block. Solidity ignores indentation when determining the body of this `if`. Both assignments therefore run whenever the preceding `require` succeeds, regardless of the hash comparison.
@@ -716,17 +700,15 @@ The `{}` is an empty block. Solidity ignores indentation when determining the bo
 This illustrates a core lesson of smart contracts: network nodes follow the actual code, not its visual indentation or explanatory comments.
 
 ### Design improvements to consider
-
 A more robust lottery would need explicit round identifiers, active-round checks, nonoverlapping phase windows, unique eligible entries, immutable commitments within a round, correct complaint accounting and safe finalization. It would also need a randomness design that addresses withholding and ordering manipulation. A carefully designed commit–reveal protocol or an independently verifiable randomness service are possible approaches, each with its own assumptions and trade-offs.
 
-Other considerations include bounded computation, clear cancellation behavior, useful getters and events, and extensive testing. Any implementation handling real funds needs a separate review of payments, incentives and security.
+The Part 1 fixes enforce phase windows and participant eligibility, validate complaints and resolutions, and clear round state before reuse. Part 2 adds ETH accounting and tests the resulting credits, refunds and withdrawals. The guides also discuss limits on computation and participation. [Corrected Part 1 guide](lottery_after_guide.md), [Part 2 Echidna guide](echidna_part2_guide.md)
 
 The goal of this guide is understanding blockchain and the application's architecture, not providing a production-ready correction to the contract.
 
 ---
 
 ## 18. On-chain vs off-chain components
-
 A typical decentralized application (DApp) has both blockchain and conventional software components.
 
 ```text
@@ -762,7 +744,6 @@ For learning, the contract can be deployed in a simulated EVM environment withou
 ---
 
 ## 19. Glossary
-
 | Term | Beginner-friendly definition |
 |---|---|
 | ABI | The standard interface used to encode and decode contract calls and values. |
@@ -804,7 +785,6 @@ For learning, the contract can be deployed in a simulated EVM environment withou
 ---
 
 ## 20. Summary and references
-
 Blockchain provides the shared infrastructure on which the lottery operates. Ethereum provides programmable execution, and Solidity is the language used to define the lottery's rules.
 
 ```text
@@ -820,7 +800,6 @@ The intended lottery collects commitments, reveals their original values, allows
 The principal reason for using blockchain here is **verifiable coordination among participants who may not trust each other or a central operator**. Blockchain alone does not guarantee confidentiality, unbiased randomness, correct dispute handling, timely execution or safe payouts. These are properties the protocol and contract must explicitly achieve.
 
 ### References for further study
-
 **Application source:** `OptLotteryBEFORE.sol` (92 lines), supplied by the user. Source line references in Section 17 refer to this original version.
 
 **General conceptual reading:** The following official documentation links are provided for further study; this guide is a source-based application explanation combined with general Ethereum knowledge, not a live documentation review.

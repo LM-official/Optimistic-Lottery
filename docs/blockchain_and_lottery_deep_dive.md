@@ -800,14 +800,14 @@ The intended lottery collects commitments, reveals their original values, allows
 The principal reason for using blockchain here is **verifiable coordination among participants who may not trust each other or a central operator**. Blockchain alone does not guarantee confidentiality, unbiased randomness, correct dispute handling, timely execution or safe payouts. These are properties the protocol and contract must explicitly achieve.
 
 ### References for further study
-**Application source:** `OptLotteryBEFORE.sol` (92 lines), supplied by the user. Source line references in Section 17 refer to this original version.
+Section 17 cites the 92-line starter contract. [OptLotteryBEFORE.sol](../src/part1/before/OptLotteryBEFORE.sol)
 
 **General conceptual reading:** The following official documentation links are provided for further study; this guide is a source-based application explanation combined with general Ethereum knowledge, not a live documentation review.
 
-- [Ethereum: What is Ethereum?](https://ethereum.org/en/what-is-ethereum/)
-- [Ethereum developer documentation](https://ethereum.org/en/developers/docs/)
-- [Ethereum: Blocks](https://ethereum.org/en/developers/docs/blocks/)
-- [Ethereum: Transactions](https://ethereum.org/en/developers/docs/transactions/)
-- [Ethereum: Gas and fees](https://ethereum.org/en/developers/docs/gas/)
-- [Ethereum: Proof of Stake](https://ethereum.org/en/developers/docs/consensus-mechanisms/pos/)
+- [Ethereum: What is Ethereum?](https://ethereum.org/what-is-ethereum/)
+- [Ethereum developer documentation](https://ethereum.org/developers/docs/)
+- [Ethereum: Blocks](https://ethereum.org/developers/docs/blocks/)
+- [Ethereum: Transactions](https://ethereum.org/developers/docs/transactions/)
+- [Ethereum: Gas and fees](https://ethereum.org/developers/docs/gas/)
+- [Ethereum: Proof of Stake](https://ethereum.org/developers/docs/consensus-mechanisms/pos/)
 - [Solidity 0.8.22 documentation](https://docs.soliditylang.org/en/v0.8.22/)

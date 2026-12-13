@@ -1,5 +1,5 @@
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.22;
-// SPDX-License-Identifier: UNLICENSED
 
 import "./after/OptLotteryAFTER.sol";
 
@@ -44,8 +44,8 @@ contract LotteryProperties is OptLottery {
     uint8[] private order;
     // Failures persist across rounds
     mapping(Check => bool) private failed;
-    uint64 private startedAt;
-    bool private running;
+    uint64 private started;
+    bool private active;
 
     // Set the phase duration and deploy an actor for each player
     constructor() OptLottery(PERIOD) {
@@ -58,8 +58,8 @@ contract LotteryProperties is OptLottery {
 
     // Derive the current phase from the time elapsed on the independent test clock
     function currentPhase() private view returns (Phase) {
-        if (!running) return Phase.Idle;
-        uint256 elapsed = block.timestamp - startedAt;
+        if (!active) return Phase.Idle;
+        uint256 elapsed = block.timestamp - started;
         if (elapsed < PERIOD)       return Phase.Commit;
         if (elapsed < 2 * PERIOD)   return Phase.Reveal;
         if (elapsed < 3 * PERIOD)   return Phase.Complain;
@@ -114,8 +114,8 @@ contract LotteryProperties is OptLottery {
         delete players;
         delete order;
         // Mark the model round active and record its start time
-        running = true;
-        startedAt = uint64(block.timestamp);
+        active = true;
+        started = uint64(block.timestamp);
     }
 
     // Submit a commitment for the selected player
@@ -125,8 +125,9 @@ contract LotteryProperties is OptLottery {
         Player storage player = players[id];
         // Hash the fuzzed secret so the model can later supply a matching opening
         bytes32 commitment = keccak256(abi.encode(secret));
+        bool valid = !player.committed;
         // Submit the commitment, expecting at most one successful commit per player
-        if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, !player.committed, Check.Commit)) return;
+        if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, valid, Check.Commit)) return;
         // Record the player's commitment and secret
         player.committed = true;
         player.secret = secret;
@@ -139,14 +140,14 @@ contract LotteryProperties is OptLottery {
         Player storage player = players[id];
 
         // Use the secret for a correct opening or flip every bit for an incorrect opening
-        uint256 value = correct ? player.secret : ~player.secret;
+        uint256 opening = correct ? player.secret : ~player.secret;
         // The player must have a commitment that has yet to be opened
         bool valid = player.committed && !player.opened;
         // Submit the opening through the selected actor
-        if (!submit(actors[id], abi.encodeCall(this.reveal, (value)), Phase.Reveal, valid, Check.Reveal)) return;
+        if (!submit(actors[id], abi.encodeCall(this.reveal, (opening)), Phase.Reveal, valid, Check.Reveal)) return;
         // Record the opening and track the player in reveal order
         player.opened = true;
-        player.opening = value;
+        player.opening = opening;
         order.push(id);
     }
 
@@ -171,13 +172,13 @@ contract LotteryProperties is OptLottery {
         Player storage player = players[id];
 
         // Use the secret for a correct opening or flip every bit for an incorrect opening
-        uint256 value = correct ? player.secret : ~player.secret;
+        uint256 opening = correct ? player.secret : ~player.secret;
         // A resolution requires an outstanding complaint and the correct opening
         bool valid = player.challenged && correct;
         // Submit the resolution through the challenged actor
-        if (!submit(actors[id], abi.encodeCall(this.resolve, (value)), Phase.Resolve, valid, Check.Resolution)) return;
+        if (!submit(actors[id], abi.encodeCall(this.resolve, (opening)), Phase.Resolve, valid, Check.Resolution)) return;
         // Record the correct opening and clear the challenge
-        player.opening = value;
+        player.opening = opening;
         player.challenged = false;
     }
 
@@ -190,7 +191,7 @@ contract LotteryProperties is OptLottery {
         // Submit the end action through the first actor
         if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), Phase.End, true, outcome)) return;
         // Mark the model round inactive
-        running = false;
+        active = false;
         // Expect the zero address when the round has no winner
         address expected = outcome == Check.Draw ? expectedWinner() : address(0);
         // Flag a mismatch between the actual and expected winner
@@ -202,11 +203,12 @@ contract LotteryProperties is OptLottery {
     function echidna_phase_windows() external view returns (bool) { return !failed[Check.Timing]; }
     function echidna_start_only_when_idle() external view returns (bool) { return !failed[Check.Start]; }
     function echidna_round_deadlines_match() external view returns (bool) {
-        return !running ||
-            (startTime == startedAt
-            && revealTime == uint256(startedAt) + PERIOD
-            && complainTime == uint256(startedAt) + 2 * PERIOD && resolveTime == uint256(startedAt) + 3 * PERIOD
-            && endTime == uint256(startedAt) + 4 * PERIOD);
+        return !active ||
+            (startTime == started
+            && revealTime == uint256(started) + PERIOD
+            && complainTime == uint256(started) + 2 * PERIOD
+            && resolveTime == uint256(started) + 3 * PERIOD
+            && endTime == uint256(started) + 4 * PERIOD);
     }
     function echidna_one_commit_per_player() external view returns (bool) { return !failed[Check.Commit]; }
     function echidna_one_optimistic_reveal_per_committer() external view returns (bool) { return !failed[Check.Reveal]; }
@@ -216,10 +218,10 @@ contract LotteryProperties is OptLottery {
     function echidna_unresolved_round_has_no_winner() external view returns (bool) { return !failed[Check.Unresolved]; }
     function echidna_winner_matches_sum_mod_n() external view returns (bool) { return !failed[Check.Draw]; }
     function echidna_reveal_count_matches_current_round() external view returns (bool) {
-        return !running || revealed.length == order.length;
+        return !active || revealed.length == order.length;
     }
     function echidna_reveal_order_matches_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         if (revealed.length < order.length) return false;
         for (uint256 i = 0; i < order.length; i++) {
             if (revealed[i] != address(actors[order[i]])) return false;
@@ -227,7 +229,7 @@ contract LotteryProperties is OptLottery {
         return true;
     }
     function echidna_recorded_commitments_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
             bytes32 expected = player.committed ? keccak256(abi.encode(player.secret)) : bytes32(0);
@@ -236,14 +238,14 @@ contract LotteryProperties is OptLottery {
         return true;
     }
     function echidna_complaint_flags_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             if (participants[address(actors[id])].complained != players[id].challenged) return false;
         }
         return true;
     }
     function echidna_recorded_openings_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
             if (participants[address(actors[id])].opening != player.opening) return false;
@@ -254,6 +256,6 @@ contract LotteryProperties is OptLottery {
         return compCount == complaintCount();
     }
     function echidna_no_winner_during_active_round() external view returns (bool) {
-        return !running || winner == address(0);
+        return !active || winner == address(0);
     }
 }

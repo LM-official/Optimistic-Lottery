@@ -62,7 +62,7 @@ contract OptLottery {
     uint256 internal compCount;   // Count unresolved complaints in the current round
 
     // Lottery timing and round status
-    uint64 internal immutable period;
+    uint64 private immutable period;
     uint64 internal startTime;
     uint64 internal revealTime;
     uint64 internal complainTime;
@@ -108,10 +108,10 @@ revealed   = [Carol, Alice]
 
 Only Carol and Alice are eligible for the draw. But Bob's participant data must also be cleared before a new round. Solidity mappings do not maintain a list of their keys that can be iterated automatically. `committers` supplies the list of records to delete; `revealed` supplies the ordered list of candidates.
 
-### 2.3 Round data and the `uint64` type
+### 2.3 Round data and timestamp types
 | Variable | Type | Purpose |
 |---|---|---|
-| `period` | `uint64 immutable` | Duration of each timed phase in seconds |
+| `period` | `uint64 private immutable` | Duration of each timed phase in seconds |
 | `startTime` | `uint64` | Start of Commit |
 | `revealTime` | `uint64` | Start of Reveal |
 | `complainTime` | `uint64` | Start of Complain |
@@ -120,13 +120,13 @@ Only Carol and Alice are eligible for the draw. But Bob's participant data must 
 | `winner` | `address` | Selected address or `address(0)` |
 | `active` | `bool` | Whether a round has started but not ended |
 
-A `uint64` is an unsigned integer with 64 bits, ranging from 0 to `2^64 - 1` (18,446,744,073,709,551,615). A `uint256` has 256 bits. Timestamps ordinarily fit comfortably into 64 bits; the smaller type permits consecutive timestamp fields to share storage slots. 4 `uint64` values fit in 1 32-byte slot. `period` is immutable, so it is not an ordinary mutable storage variable. The openings and complaint count remain `uint256`.
+Each mutable timestamp is a 64-bit unsigned integer, so adjacent fields can share a storage slot. The `uint64` period is immutable. Openings and the complaint count use `uint256`.
 
-Using a smaller type requires careful conversion and arithmetic. `block.timestamp` is a `uint256`, so `startLottery()` explicitly checks its range before casting. Each subsequent `uint64` addition is checked by Solidity 0.8.x; an excessively large duration can still cause the start transaction to revert. The constructor does not prove that every possible future schedule fits.
+`block.timestamp` is a `uint256`. `startLottery()` checks that it fits in a `uint64` before casting. Checked `uint64` additions revert if any deadline exceeds that type’s range.
 
 `internal` fields are accessible to derived contracts, including `LotteryProperties`. `private` fields are accessible in Solidity only within the declaring contract. Neither visibility modifier makes data secret on a public blockchain. `immutable` means the period is fixed after construction.
 
-The harness keeps its own `running` flag instead of reading the private `active` flag. Its model is deliberately independent of the implementation.
+The harness and the lottery each maintain a separate private `active` flag. Its model is deliberately independent of the implementation.
 
 ## 3. Constructor (lines 32–36)
 ```solidity
@@ -141,7 +141,7 @@ A constructor executes once when the contract is deployed. The parameter `p` is 
 
 BEFORE accepted a duration of 0, causing all phase deadlines to coincide. Requiring a positive duration prevents this degenerate configuration. With `p = 8`, each of the 4 timed phases lasts 8 simulated seconds. The End interval begins 32 seconds after start and has no upper time bound.
 
-Note that the constructor takes a `uint64`, not a `uint256`. A caller supplying a duration must respect the narrower type. The harness uses `uint64 private constant PERIOD = 8` and passes it to `OptLottery(PERIOD)`.
+The constructor takes a `uint64` duration. The harness declares `uint64 private constant PERIOD = 8` and passes it to `OptLottery(PERIOD)`.
 
 ## 4. The `during` modifier — enforcing phase windows (lines 38–42)
 ```solidity
@@ -183,7 +183,7 @@ At exactly 8 seconds, commitments stop and revelations begin. At exactly 32 seco
 ## 5. `startLottery()` — clean initialization (lines 44–71)
 ```solidity
     // Anyone can start a new lottery when the previous round has ended or before the first round
-    function startLottery() public {
+    function startLottery() external {
         // The lottery can start only when no round is active
         require(!active);
         // Clear the previous round for every user who committed, including those who never revealed
@@ -226,17 +226,15 @@ BEFORE reset only 3 timestamps when ending the lottery. Its commitment, opening 
 
 If any part of `startLottery()` fails, the transaction reverts, including any cleanup already attempted. A failed start cannot leave a partially cleared round through ordinary EVM revert behavior.
 
-### 5.3 Calculate deadlines without silent narrowing
-The timestamp guard `require(block.timestamp <= type(uint64).max)` checks that the current timestamp is representable before `uint64(block.timestamp)` converts it. The explicit downcast would otherwise discard high bits. `type(uint64).max` is the maximum representable value for the type.
-
-The following additions compute successive phase start times. Since the variables and period are `uint64`, checked arithmetic rejects an overflow. The period is positive, so any successfully created schedule has strictly increasing boundaries. Finally, `active = true` opens the round.
+### 5.3 Calculate deadlines
+After the timestamp range check, the contract casts `block.timestamp` to `uint64` and stores it in `startTime`. Each deadline adds the positive `period` to the previous timestamp, so a valid schedule has strictly increasing boundaries. Finally, `active = true` opens the round.
 
 For `startTime = 1000` and `period = 8`, the resulting deadlines are 1008, 1016, 1024 and 1032. This is the schedule checked independently by `echidna_round_deadlines_match`.
 
 ## 6. `commit()` — 1 commitment per participant (lines 73–82)
 ```solidity
     // A user can send one commitment per round
-    function commit(bytes32 y) public during(startTime, revealTime) {
+    function commit(bytes32 y) external during(startTime, revealTime) {
         Participant storage player = participants[msg.sender];
         // Require that the user has yet to commit this round
         require(!player.committed);
@@ -264,7 +262,7 @@ The contract does not prove that a participant knows a preimage of the submitted
 ```solidity
     // A user who sent a commitment can reveal a value once
     // The opening is checked against the commitment only if someone complains
-    function reveal(uint256 rev) public during(revealTime, complainTime) {
+    function reveal(uint256 rev) external during(revealTime, complainTime) {
         Participant storage player = participants[msg.sender];
         // Require a commitment that has yet to be opened
         require(player.committed && !player.opened);
@@ -288,7 +286,7 @@ The property `echidna_one_optimistic_reveal_per_committer` therefore expects the
 ```solidity
     // Check and record a complaint during the complaint phase
     // Any user can challenge an incorrect opening once
-    function complain(address usr) public during(complainTime, resolveTime) {
+    function complain(address usr) external during(complainTime, resolveTime) {
         Participant storage player = participants[usr];
         // Require an opening that has yet to be challenged
         require(player.opened && !player.complained);
@@ -322,7 +320,7 @@ The curly braces contain no instructions. The 2 following statements are outside
 ## 9. `resolve()` — only correct challenged openings (lines 108–118)
 ```solidity
     // The user whose opening was challenged can clear the complaint by providing the correct value
-    function resolve(uint256 rev) public during(resolveTime, endTime) {
+    function resolve(uint256 rev) external during(resolveTime, endTime) {
         Participant storage player = participants[msg.sender];
         // Require an unresolved complaint against the caller's opening
         require(player.complained);
@@ -345,7 +343,7 @@ AFTER requires a genuine complaint before decrementing the counter. Given the in
 ## 10. `endLottery()` — safe finalization and winner calculation (lines 120–138)
 ```solidity
     // Close the lottery. An empty round or a round with unresolved complaints ends without a winner
-    function endLottery() public {
+    function endLottery() external {
         // The lottery can be closed only if it is active and the end time has been reached
         require(active && block.timestamp >= endTime);
         // Allow a new round to start
@@ -430,8 +428,8 @@ If Alice tries to commit twice, reveal twice, or resolve without an outstanding 
 The harness contains 2 contracts, 3 simulated participants, 6 fuzzing actions, 4 helper functions and 17 Boolean properties. It uses model-based testing: an independent representation of the expected lottery state is compared with the inherited implementation.
 
 ```solidity
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.22;
-// SPDX-License-Identifier: UNLICENSED
 
 import "./after/OptLotteryAFTER.sol";
 
@@ -476,8 +474,8 @@ contract LotteryProperties is OptLottery {
     uint8[] private order;
     // Failures persist across rounds
     mapping(Check => bool) private failed;
-    uint64 private startedAt;
-    bool private running;
+    uint64 private started;
+    bool private active;
 
     // Set the phase duration and deploy an actor for each player
     constructor() OptLottery(PERIOD) {
@@ -487,9 +485,9 @@ contract LotteryProperties is OptLottery {
     }
 ```
 
-The import is `./after/OptLotteryAFTER.sol`. The contract declared in that file is `OptLottery`; the test contract is `LotteryProperties is OptLottery`. The harness can read the inherited internal fields, but not the implementation's private `active` and `committers` fields. The `Player` struct is separate from the contract's `Participant` struct. The model stores secrets because it generates commitments and openings itself; the real contract does not store the unrevealed secret.
+The import is `./after/OptLotteryAFTER.sol`. The contract declared in that file is `OptLottery`; the test contract is `LotteryProperties is OptLottery`. The harness can read the inherited `internal` fields. The implementation declares `active`, `committers` and `period` as `private`. The `Player` struct is separate from the contract's `Participant` struct. The model stores secrets because it generates commitments and openings itself; the real contract does not store the unrevealed secret.
 
-`PERIOD` and `startedAt` are `uint64`. The model uses `block.timestamp - startedAt` in a `uint256` elapsed-time calculation. After the accepted start, `startedAt = uint64(block.timestamp)` records the model's start. The implementation itself has already checked that timestamp is representable.
+`PERIOD` and `started` are `uint64`. After an accepted start the model records `uint64(block.timestamp)`. It computes elapsed time as `block.timestamp - started` in `uint256` arithmetic.
 
 ### 12.1 Actors, action acceptance and rollback
 Echidna calls one of the `action...` wrappers. The wrapper calculates whether the action should be allowed and passes ABI-encoded calldata to a `LotteryActor`. Each actor is a distinct address, allowing the implementation to distinguish callers using `msg.sender`.
@@ -501,8 +499,8 @@ The actor performs a low-level call (`lottery.call(data)`) and checks `accepted 
 
     // Derive the current phase from the time elapsed on the independent test clock
     function currentPhase() private view returns (Phase) {
-        if (!running) return Phase.Idle;
-        uint256 elapsed = block.timestamp - startedAt;
+        if (!active) return Phase.Idle;
+        uint256 elapsed = block.timestamp - started;
         if (elapsed < PERIOD)       return Phase.Commit;
         if (elapsed < 2 * PERIOD)   return Phase.Reveal;
         if (elapsed < 3 * PERIOD)   return Phase.Complain;
@@ -527,14 +525,14 @@ The actor performs a low-level call (`lottery.call(data)`) and checks `accepted 
     }
 ```
 
-`currentPhase()` uses the independent model's `running` flag and `startedAt`, not the implementation's deadlines. This lets the harness detect incorrect timing rather than repeating an implementation error in the oracle.
+`currentPhase()` uses the independent model's `active` flag and `started`, not the implementation's deadlines. This lets the harness detect incorrect timing rather than repeating an implementation error in the oracle.
 
 `submit()` combines the expected phase with action-specific validity. A wrong-phase mismatch normally becomes `Check.Timing`; start mismatches are assigned to `Check.Start`. A correctly rejected invalid action returns false without setting a failure flag; an accepted valid action returns true and permits a model update. The catch may also capture failures other than an explicit acceptance mismatch.
 
 ### 12.2 The 6 fuzzing actions
 | Wrapper | Expected rule and model update |
 |---|---|
-| `actionStart()` | Only while idle; clear `players` and `order`, set `running`, record `startedAt` |
+| `actionStart()` | Only while idle; clear `players` and `order`, set `active`, record `started` |
 | `actionCommit(uint8,uint256)` | Only in Commit and not previously committed; derive a hash from the secret, record the secret and flag |
 | `actionReveal(uint8,bool)` | Only in Reveal, committed and not opened; choose original secret or bitwise complement, record opening and order |
 | `actionComplain(uint8,uint8)` | Only in Complain; target has opened incorrectly and has no existing challenge; set `challenged` |
@@ -549,15 +547,16 @@ function actionStart() external {
     if (!submit(actors[0], abi.encodeCall(this.startLottery, ()), Phase.Idle, true, Check.Start)) return;
     delete players;
     delete order;
-    running = true;
-    startedAt = uint64(block.timestamp);
+    active = true;
+    started = uint64(block.timestamp);
 }
 
 function actionCommit(uint8 id, uint256 secret) external {
     id %= uint8(actors.length);
     Player storage player = players[id];
     bytes32 commitment = keccak256(abi.encode(secret));
-    if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, !player.committed, Check.Commit)) return;
+    bool valid = !player.committed;
+    if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, valid, Check.Commit)) return;
     player.committed = true;
     player.secret = secret;
 }
@@ -566,11 +565,11 @@ function actionReveal(uint8 id, bool correct) external {
     id %= uint8(actors.length);
     Player storage player = players[id];
 
-    uint256 value = correct ? player.secret : ~player.secret;
+    uint256 opening = correct ? player.secret : ~player.secret;
     bool valid = player.committed && !player.opened;
-    if (!submit(actors[id], abi.encodeCall(this.reveal, (value)), Phase.Reveal, valid, Check.Reveal)) return;
+    if (!submit(actors[id], abi.encodeCall(this.reveal, (opening)), Phase.Reveal, valid, Check.Reveal)) return;
     player.opened = true;
-    player.opening = value;
+    player.opening = opening;
     order.push(id);
 }
 ```
@@ -590,10 +589,10 @@ function actionResolve(uint8 id, bool correct) external {
     id %= uint8(actors.length);
     Player storage player = players[id];
 
-    uint256 value = correct ? player.secret : ~player.secret;
+    uint256 opening = correct ? player.secret : ~player.secret;
     bool valid = player.challenged && correct;
-    if (!submit(actors[id], abi.encodeCall(this.resolve, (value)), Phase.Resolve, valid, Check.Resolution)) return;
-    player.opening = value;
+    if (!submit(actors[id], abi.encodeCall(this.resolve, (opening)), Phase.Resolve, valid, Check.Resolution)) return;
+    player.opening = opening;
     player.challenged = false;
 }
 ```
@@ -605,7 +604,7 @@ function actionEnd() external {
     if (order.length == 0) outcome = Check.Empty;
     else if (complaintCount() != 0) outcome = Check.Unresolved;
     if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), Phase.End, true, outcome)) return;
-    running = false;
+    active = false;
     address expected = outcome == Check.Draw ? expectedWinner() : address(0);
     if (winner != expected) failed[outcome] = true;
 }
@@ -643,7 +642,7 @@ function actionEnd() external {
 The harness reads the real values through `participants[address(actors[id])]`. The model uses its own `players[id]`. For instance, the commitment property compares the actual hash to the hash computed from the model secret or 0 when no commitment exists. The following excerpts show the exact implementation of the 3 struct-based consistency checks:
 ```solidity
     function echidna_recorded_commitments_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
             bytes32 expected = player.committed ? keccak256(abi.encode(player.secret)) : bytes32(0);
@@ -652,14 +651,14 @@ The harness reads the real values through `participants[address(actors[id])]`. T
         return true;
     }
     function echidna_complaint_flags_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             if (participants[address(actors[id])].complained != players[id].challenged) return false;
         }
         return true;
     }
     function echidna_recorded_openings_match_players() external view returns (bool) {
-        if (!running) return true;
+        if (!active) return true;
         for (uint8 id = 0; id < players.length; id++) {
             Player storage player = players[id];
             if (participants[address(actors[id])].opening != player.opening) return false;
@@ -673,15 +672,16 @@ The first property compares `.commitment`, the second `.complained`, and the thi
 ### 12.5 Deadline arithmetic in the oracle
 ```solidity
     function echidna_round_deadlines_match() external view returns (bool) {
-        return !running ||
-            (startTime == startedAt
-            && revealTime == uint256(startedAt) + PERIOD
-            && complainTime == uint256(startedAt) + 2 * PERIOD && resolveTime == uint256(startedAt) + 3 * PERIOD
-            && endTime == uint256(startedAt) + 4 * PERIOD);
+        return !active ||
+            (startTime == started
+            && revealTime == uint256(started) + PERIOD
+            && complainTime == uint256(started) + 2 * PERIOD
+            && resolveTime == uint256(started) + 3 * PERIOD
+            && endTime == uint256(started) + 4 * PERIOD);
     }
 ```
 
-The model's `startedAt` is a `uint64`, but it is widened to `uint256` before adding the expected offsets. Widening preserves the value and gives the oracle a larger arithmetic range for these comparisons. This is distinct from the contract's checked `uint64` deadline arithmetic. The test period is fixed at 8, so the intermediate multiplications by 2, 3 and 4 are safe. The property is skipped while idle, since old timestamps are allowed to remain stored.
+The deadline comparisons widen `started` to `uint256` before adding the offsets. [Current source](../src/part1/LotteryProperties.sol#L207)
 
 ## 13. All 17 properties and the corrections they test
 The table lists the exact property names in `LotteryProperties.sol`, their purpose and the code responsible for meeting the model's requirement. The column labeled BEFORE records the statuses visible in the supplied baseline experiment. It does not claim that the current harness can compile directly against BEFORE: the current import and `Participant` accesses target AFTER.
@@ -734,11 +734,11 @@ The remaining state checks read the reveal array, complaint count and winner dir
 
 ```solidity
 function echidna_reveal_count_matches_current_round() external view returns (bool) {
-    return !running || revealed.length == order.length;
+    return !active || revealed.length == order.length;
 }
 
 function echidna_reveal_order_matches_players() external view returns (bool) {
-    if (!running) return true;
+    if (!active) return true;
     if (revealed.length < order.length) return false;
     for (uint256 i = 0; i < order.length; i++) {
         if (revealed[i] != address(actors[order[i]])) return false;
@@ -751,7 +751,7 @@ function echidna_complaint_count_matches_players() external view returns (bool) 
 }
 
 function echidna_no_winner_during_active_round() external view returns (bool) {
-    return !running || winner == address(0);
+    return !active || winner == address(0);
 }
 ```
 
@@ -774,7 +774,7 @@ The Echidna TUI screenshots report the following BEFORE and AFTER outcomes. Thes
 All 17 named properties are displayed as passing in the [AFTER screenshot](../src/part1/after/1.png). That means no counterexample was reported for them in the displayed campaign. The BEFORE screenshots demonstrate violations of 15 properties, not necessarily 15 independent underlying bugs: stale state, for example, can cause several different checks to fail. The campaigns use different random seeds; instruction counts are absolute executed instruction counts, not comparable percentages of total coverage. Passing tests do not prove complete security.
 
 ### 14.2 Running the supplied harness interactively
-The import in the test file fixes the location of the target relative to `LotteryProperties.sol`. For instance, the following project layout matches it:
+The harness imports `OptLotteryAFTER.sol` relative to `LotteryProperties.sol`. The tree shows the files needed to run it from the repository root.
 ```text
 project-root/
 └── src/
@@ -785,7 +785,7 @@ project-root/
             └── OptLotteryAFTER.sol
 ```
 
-Use the filenames and directory above to satisfy the relative import. The original BEFORE source can be retained separately for comparison. The current harness is compiled against AFTER and is not drop-in compatible with BEFORE's separate mappings. Do not change the import to BEFORE and assume that the struct-based properties still compile.
+The saved BEFORE campaign used an earlier harness that read the starter contract’s separate mappings. The current harness targets AFTER and reads its `Participant` records.
 
 Use the existing macOS environment (or set it up if necessary):
 ```bash
@@ -821,7 +821,8 @@ filterFunctions:
 
 This is the recommended configuration from the project, consistent with the supplied harness's 6 signatures. The allowlist prevents Echidna from directly calling inherited lottery functions and changing real state without updating the model. The short delay encourages exploration of the eight-second phases. It does not guarantee every boundary will be reached.
 
-From the project root, run:
+The command for the AFTER campaign uses paths relative to the repository root. The screenshot above records an earlier campaign.
+
 ```bash
 source .venv/bin/activate
 echidna src/part1/LotteryProperties.sol --contract LotteryProperties --config src/part1/echidna.yaml
@@ -835,7 +836,7 @@ The corrections address the identified implementation problems, but several prot
 - **Withholding and strategic behavior:** committing does not force a participant to reveal. A participant who can predict the effect of revealing or withholding may influence the outcome or cause cancellation. Hashing alone does not provide unbiased randomness.
 - **Public data:** commitments hide high-entropy secrets only under cryptographic assumptions; small or predictable secrets can be guessed. The protocol does not add a separate salt or round identifier to the commitment format.
 - **Gas and liveness:** `startLottery()` loops over all prior committers and `endLottery()` loops over all revealers. The arrays have no fixed bound. Very large rounds can exceed the gas budget and make cleanup or finalization impractical. 3 actors do not establish scalability.
-- **Timestamp range:** the positive `uint64` duration and timestamp guard do not guarantee that all future deadlines fit. Checked overflow reverts rather than silently wrapping, but an impractically large duration could prevent a successful start. The harness fixes the period at 8 and does not fuzz constructor inputs or near-maximum timestamps.
+- **Timestamp range:** the start timestamp and all four deadlines must fit in `uint64`. An out-of-range timestamp or overflowing deadline causes `startLottery()` to revert. The harness fixes the period at 8 and does not fuzz constructor inputs or near-maximum timestamps.
 - **No automatic execution:** anyone may start or finalize, but a transaction is still required. There is no keeper or scheduler in this source.
 - **No ETH or prize logic:** the recorded winner is not automatically paid. Financial safety properties are outside this contract's scope.
 - **Limited observation:** the harness checks only 3 model actors, matching generated hashes, and correct/complement openings. It does not directly inspect all private state or test arbitrary raw commitments. Some invalid calls are rolled back by the actor before later actions can explore their consequences.
@@ -849,10 +850,8 @@ The corrections address the identified implementation problems, but several prot
 | `Participant storage player` | Mutable reference to persistent storage |
 | `player.opened` | Accesses a struct field |
 | `delete participants[player]` | Resets the entire mapped record |
-| `uint64` / `uint256` | Unsigned integers with different widths |
-| `type(uint64).max` | Largest representable 64-bit unsigned integer |
-| `uint64(block.timestamp)` | Explicit narrowing conversion after a range check |
-| `uint256(startedAt)` | Widening conversion in the oracle |
+| `uint256` | 256-bit unsigned integer |
+| `started` | Timestamp of the latest accepted round start in the reference model |
 | `immutable` | Constructor-assigned value fixed after deployment |
 | `internal` / `private` | Solidity-level accessibility of state |
 | `modifier` / `_` | Reusable guard and location of function body |
@@ -870,8 +869,8 @@ The corrections address the identified implementation problems, but several prot
 The corrected lottery enforces round timing, participant eligibility, one-time actions and complaint validity. It isolates consecutive rounds using a single participant-record mapping and committer tracking. It handles empty and unresolved rounds without selecting a winner, and uses modular arithmetic to avoid overflow during valid draws. The model-based harness tests those rules independently through its 17 properties. These corrections establish a stronger implementation of the specified optimistic protocol, not a guarantee of absolute fairness or security.
 
 ### Source material
-- `OptLotteryBEFORE.sol`: original vulnerable lottery implementation.
-- `OptLotteryAFTER.sol`: supplied corrected contract, 139 source lines.
-- `LotteryProperties.sol`: supplied test harness, 259 source lines.
+- Original lottery implementation. [OptLotteryBEFORE.sol](../src/part1/before/OptLotteryBEFORE.sol)
+- Corrected lottery implementation. [OptLotteryAFTER.sol](../src/part1/after/OptLotteryAFTER.sol)
+- Part 1 Echidna harness and configuration. [LotteryProperties.sol](../src/part1/LotteryProperties.sol) · [echidna.yaml](../src/part1/echidna.yaml)
 - User-supplied Echidna terminal screenshots: observed campaign results.
-- [Solidity documentation](https://docs.soliditylang.org/en/stable/) and [Echidna configuration reference](https://secure-contracts.com/program-analysis/echidna/configuration.html): reference links for language and tool usage.
+- [Solidity 0.8.22 documentation](https://docs.soliditylang.org/en/v0.8.22/) · [Echidna configuration reference](https://secure-contracts.com/program-analysis/echidna/configuration.html)

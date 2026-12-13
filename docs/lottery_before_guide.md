@@ -1,5 +1,5 @@
 # Understanding `OptLottery` — A Beginner's Solidity Guide
-**Source file:** `OptLotteryBEFORE.sol` (92 lines)
+**Source file:** [`OptLotteryBEFORE.sol`](../src/part1/before/OptLotteryBEFORE.sol) (92 lines)
 **Contract:** `OptLottery`
 **Compiler requirement:** `^0.8.22`
 **Audience:** Beginners learning Solidity, smart contracts and commit–reveal protocols.
@@ -710,7 +710,7 @@ An explicit `public` declaration for a winner variable would generate a read-onl
 
 ---
 
-## 16. Testing the original contrac
+## 16. Testing the original contract
 The following are proposed learning exercises for a local development environment (for example, Remix VM with a compiler compatible with `^0.8.22`). They have not been executed for this guide. Use simulated accounts, not real funds.
 
 Because the state variables are internal and there are no getters, do not expect them to appear as ordinary read buttons in Remix. To inspect state, use a debugger or a separate test-only derived contract exposing getters. The original source should remain unchanged if you want to test exactly its behavior.

@@ -1,5 +1,5 @@
 # Echidna and `PaymentProperties.sol` — Paid Lottery: Beginner's Guide
-The Part 2 harness checks the optimistic lottery rules together with the ETH flows they create. It uses 3 funded actors, a reference model and 23 Boolean properties. The [Part 1 Echidna guide](echidna_guide.md) introduces Echidna's property mode, actors and counterexamples. The [Paid Lottery guide](paid_lottery_guide.md) explains the contract's payment rules.
+The Part 2 harness checks the optimistic lottery rules together with the ETH flows they create. It uses 3 funded actors, a reference model and 22 Boolean properties. The [Part 1 Echidna guide](echidna_guide.md) introduces Echidna's property mode, actors and counterexamples. The [Paid Lottery guide](paid_lottery_guide.md) explains the contract's payment rules.
 
 ## 1. Files and execution
 ```text
@@ -56,7 +56,7 @@ The inherited lottery functions are part of the harness ABI. Fuzzing them direct
 
 ## 2. Actors, reference state and expected outcomes
 ### 2.1 `PaymentActor` — sender and ETH forwarding
-The constructor distributes the starting balance among 3 `PaymentActor` contracts. The last receives the remainder so no initial funding is left on the lottery. Each actor has a payable `receive()` function so it can accept withdrawals.
+The payable `PaymentProperties` constructor deploys 3 `PaymentActor` contracts, passing the harness address and a share of the starting balance to each one. The last receives the remainder so no initial funding is left on the lottery. Each actor has a payable `receive()` function so it can accept withdrawals.
 
 ```text
 Echidna → PaymentProperties.action… → PaymentActor.execute → inherited PaidLottery function
@@ -65,23 +65,23 @@ Echidna → PaymentProperties.action… → PaymentActor.execute → inherited P
 
 ```solidity
 contract PaymentActor {
-    address private immutable driver;
+    address private immutable lottery;
 
-    constructor() payable {
-        driver = msg.sender;
+    constructor(address target) payable {
+        lottery = target;
     }
 
     receive() external payable {}
 
-    function execute(bytes calldata data, uint256 value, bool expected) external {
-        require(msg.sender == driver);
-        (bool success,) = driver.call{value: value}(data);
-        require(success == expected);
+    function execute(bytes calldata data, uint256 value, bool allowed) external {
+        require(msg.sender == lottery);
+        (bool accepted,) = lottery.call{value: value}(data);
+        require(accepted == allowed);
     }
 }
 ```
 
-Only the harness can call an actor's `execute()`. The actor forwards typed calldata and the selected wei amount using `driver.call{value: value}(data)`. Inside the lottery function, `msg.sender` is the actor's address and `msg.value` is the forwarded amount.
+Only the harness can call an actor's `execute()`. The actor forwards typed calldata and the selected wei amount using `lottery.call{value: value}(data)`. Inside the lottery function, `msg.sender` is the actor's address and `msg.value` is the forwarded amount.
 
 The actor requires the low-level call's success flag to match the expected outcome. If an invalid call succeeds, the actor reverts and rolls back that call's effects, including any ETH transfer. If a valid call reverts, the actor also reports a mismatch. The harness catches the actor's revert and records the failure.
 
@@ -91,7 +91,7 @@ These declarations and the constructor belong to `PaymentProperties`.
 ```solidity
 enum Phase { Idle, Commit, Reveal, Complain, Resolve, End }
 
-enum Check { Timing, Start, Commit, Reveal, Complaint, Resolution, Empty, Unresolved, Draw, Compensation, Withdrawal, Protocol }
+enum Check { Timing, Start, Commit, Reveal, Complaint, Resolution, Empty, Unresolved, Draw, Compensation, Withdrawal }
 
 struct Player {
     bool committed;
@@ -118,7 +118,7 @@ constructor() payable PaidLottery(PERIOD) {
     uint256 share = address(this).balance / actors.length;
     for (uint256 i = 0; i < actors.length; i++) {
         uint256 funding = i == actors.length - 1 ? address(this).balance : share;
-        actors[i] = new PaymentActor{value: funding}();
+        actors[i] = new PaymentActor{value: funding}(address(this));
     }
 }
 ```
@@ -148,13 +148,12 @@ function currentPhase() private view returns (Phase) {
 
 ### 2.3 `submit()` — check when a call may succeed
 ```solidity
-function submit(uint8 id, bytes memory data, uint256 value, Phase phase, bool valid, Check check) private returns (bool) {
+function submit(PaymentActor caller, bytes memory data, uint256 value, Phase phase, bool valid, Check check) private returns (bool) {
     bool timely = currentPhase() == phase;
-    bool expected = timely && valid;
-    try actors[id].execute(data, value, expected) {
-        return expected;
+    bool allowed = timely && valid;
+    try caller.execute(data, value, allowed) {
+        return allowed;
     } catch {
-        failed[Check.Protocol] = true;
         if (!timely && phase != Phase.Idle) check = Check.Timing;
         failed[check] = true;
         return false;
@@ -162,9 +161,9 @@ function submit(uint8 id, bytes memory data, uint256 value, Phase phase, bool va
 }
 ```
 
-`submit()` computes `expected = timely && valid` and asks the selected actor to check the actual call. It returns `true` for an expected success. An expected rejection returns `false` so the action leaves the reference state alone.
+Each action passes its selected `PaymentActor` to `submit()`. The helper computes `allowed = timely && valid` and calls `caller.execute(data, value, allowed)` directly. It returns `true` for an expected success. An expected rejection returns `false` so the action leaves the reference state alone.
 
-On a mismatch it sets `failed[Check.Protocol]` and the action's failure flag. An out-of-phase mismatch is assigned to `Check.Timing`, except a start attempt while active, which is tracked by `Check.Start`. Reward amounts and withdrawal balance changes are checked separately after accepted calls. [Actor and harness source](../src/part2/PaymentProperties.sol)
+On a mismatch it records the failure for the action. An out-of-phase mismatch is assigned to `Check.Timing`, except a start attempt while active, which is tracked by `Check.Start`. Reward amounts and withdrawal balance changes are checked separately after accepted calls. [Actor and harness source](../src/part2/PaymentProperties.sol)
 
 ## 3. The 7 fuzzing actions
 Actor IDs are reduced modulo 3. Commit generates a hash from the fuzzed secret using `keccak256(abi.encode(secret))`. The 2 opening choices supplied by Reveal and Resolve are the secret and its bitwise complement `~secret`.
@@ -190,7 +189,7 @@ function amount(uint256 value, bool exact) private pure returns (uint256) {
 ### 3.1 Start, commit and reveal
 ```solidity
 function actionStart() external {
-    if (!submit(0, abi.encodeCall(this.startLottery, ()), 0, Phase.Idle, true, Check.Start)) return;
+    if (!submit(actors[0], abi.encodeCall(this.startLottery, ()), 0, Phase.Idle, true, Check.Start)) return;
     delete players;
     delete order;
     active = true;
@@ -205,7 +204,7 @@ function actionCommit(uint8 id, uint256 secret, bool exact) external {
     bool valid = !player.committed && value == ENTRY;
     bytes32 commitment = keccak256(abi.encode(secret));
 
-    if (!submit(id, abi.encodeCall(this.commit, (commitment)), value, Phase.Commit, valid, Check.Commit)) return;
+    if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), value, Phase.Commit, valid, Check.Commit)) return;
     player.committed = true;
     player.secret = secret;
     fees += value;
@@ -219,7 +218,7 @@ function actionReveal(uint8 id, bool correct, bool exact) external {
     uint256 value = amount(BOND, exact);
     bool valid = player.committed && !player.opened && value == BOND;
 
-    if (!submit(id, abi.encodeCall(this.reveal, (opening)), value, Phase.Reveal, valid, Check.Reveal)) return;
+    if (!submit(actors[id], abi.encodeCall(this.reveal, (opening)), value, Phase.Reveal, valid, Check.Reveal)) return;
     player.opened = true;
     player.opening = opening;
     player.bond = value;
@@ -235,15 +234,15 @@ function actionComplain(uint8 who, uint8 id) external {
     Player storage player = players[id];
     bool valid = player.opened && !player.challenged && player.opening != player.secret;
 
-    address caller = address(actors[who]);
-    uint256 beforeCredit = credit[caller];
+    PaymentActor caller = actors[who];
+    uint256 beforeCredit = credit[address(caller)];
 
     uint256 beforeGas = gasleft();
-    if (!submit(who, abi.encodeCall(this.complain, (address(actors[id]))), 0, Phase.Complain, valid, Check.Complaint)) return;
+    if (!submit(caller, abi.encodeCall(this.complain, (address(actors[id]))), 0, Phase.Complain, valid, Check.Complaint)) return;
     uint256 usedGas = beforeGas - gasleft();
 
     player.challenged = true;
-    uint256 afterCredit = credit[caller];
+    uint256 afterCredit = credit[address(caller)];
     if (afterCredit < beforeCredit || afterCredit - beforeCredit > player.bond) {
         failed[Check.Compensation] = true;
         return;
@@ -273,7 +272,7 @@ function actionResolve(uint8 id, bool correct) external {
 
     uint256 opening = correct ? player.secret : ~player.secret;
     bool valid = player.challenged && correct;
-    if (!submit(id, abi.encodeCall(this.resolve, (opening)), 0, Phase.Resolve, valid, Check.Resolution)) return;
+    if (!submit(actors[id], abi.encodeCall(this.resolve, (opening)), 0, Phase.Resolve, valid, Check.Resolution)) return;
     player.challenged = false;
     player.opening = opening;
 }
@@ -303,7 +302,7 @@ function actionEnd() external {
     if (order.length == 0) outcome = Check.Empty;
     else if (complaintCount() != 0) outcome = Check.Unresolved;
 
-    if (!submit(0, abi.encodeCall(this.endLottery, ()), 0, Phase.End, true, outcome)) return;
+    if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), 0, Phase.End, true, outcome)) return;
     for (uint256 i = 0; i < players.length; i++) {
         credits[i] += players[i].bond;
         players[i].bond = 0;
@@ -326,24 +325,25 @@ function actionEnd() external {
 }
 ```
 
-At finalization the model counts unresolved challenges from its own player flags. A round with no openings or an unresolved complaint should end with the `address(0)` as winner and refund each committer. Otherwise, `expectedWinnerId()` reduces each opening modulo the reveal count before summing, then takes the sum modulo that count to index `order`. The resulting actor should receive all entry fees. In each outcome the model credits the remaining bonds.
+At finalization the model counts unresolved challenges from its own player flags. A round with no openings or an unresolved complaint should end with the `address(0)` as winner and refund each committer. Otherwise, `expectedWinnerId()` reduces each opening modulo the reveal count before summing, then reduces the sum to obtain an index into `order`. The resulting actor should receive all entry fees. In each outcome the model credits the remaining bonds.
 
 ### 3.5 Checking withdrawals
 ```solidity
 function actionWithdraw(uint8 id) external {
     id %= uint8(actors.length);
-    uint256 beforeBalance = address(actors[id]).balance;
+    PaymentActor caller = actors[id];
+    uint256 beforeBalance = address(caller).balance;
 
     bool valid = credits[id] != 0;
-    if (!submit(id, abi.encodeCall(this.withdraw, ()), 0, currentPhase(), valid, Check.Withdrawal)) return;
-    if (address(actors[id]).balance != beforeBalance + credits[id]) failed[Check.Withdrawal] = true;
+    if (!submit(caller, abi.encodeCall(this.withdraw, ()), 0, currentPhase(), valid, Check.Withdrawal)) return;
+    if (address(caller).balance != beforeBalance + credits[id]) failed[Check.Withdrawal] = true;
     credits[id] = 0;
 }
 ```
 
 `actionWithdraw()` checks the recipient's ETH balance before and after withdrawal. The independent credit model also expects a second withdrawal with no intervening credit to revert.
 
-## 4. All 23 Echidna properties
+## 4. All 22 Echidna properties
 The 17 protocol properties carry forward the Part 1 checks. The Commit and Reveal wrappers also enforce their payment rules in the expected outcomes. Some properties read persistent failure flags recorded by an action. Others compare inherited lottery state with the model each time Echidna evaluates them.
 
 ### 4.1 Protocol properties
@@ -447,7 +447,6 @@ function echidna_no_winner_during_active_round() external view returns (bool) {
 ### 4.2 Payment properties
 | Payment property | What it checks |
 |---|---|
-| `echidna_protocol_and_payments` | The wrappers agree with the model about which calls succeed and which revert. |
 | `echidna_complaint_compensation_and_gas` | The complaint reward includes the fixed compensation and stays within the gas refund and bond bounds. |
 | `echidna_withdrawals_pay_once` | Positive credit can be withdrawn in full and a withdrawal with 0 credit is rejected. |
 | `echidna_pot_equals_entry_fees` | The pot matches accepted entry fees still held for the round. |
@@ -455,8 +454,6 @@ function echidna_no_winner_during_active_round() external view returns (bool) {
 | `echidna_balance_covers_all_liabilities` | The lottery balance equals the model's pot, remaining bonds and credits combined. |
 
 ```solidity
-function echidna_protocol_and_payments() external view returns (bool) { return !failed[Check.Protocol]; }
-
 function echidna_complaint_compensation_and_gas() external view returns (bool) { return !failed[Check.Compensation]; }
 
 function echidna_withdrawals_pay_once() external view returns (bool) { return !failed[Check.Withdrawal]; }
@@ -480,7 +477,7 @@ function echidna_balance_covers_all_liabilities() external view returns (bool) {
 The per-address credit property can detect an amount credited to the wrong actor even when the total ETH in the contract is correct. The balance property separately checks that the contract holds exactly the amount owed under the modeled flows.
 
 ## 5. Observed campaign results
-The 2 supplied screenshots show different scroll positions in the **same completed Echidna campaign**. Together, they show all 23 named properties passing at the end of the call budget.
+The 2 supplied screenshots show different scroll positions in the **same completed Echidna campaign**. That revision had 23 properties, and all 23 passed at the end of the call budget.
 
 | Statistic | Displayed result |
 |---|---:|
@@ -496,7 +493,7 @@ The 2 supplied screenshots show different scroll positions in the **same complet
 
 These are the results recorded in the supplied screenshots. The instruction count is an absolute count, and the screenshots give no breakdown of which boundary values or payment cases were visited. Passing means the campaign reported no counterexample for the listed properties.
 
-A separate run of the checked-in harness and YAML with Echidna 2.4.0, Solidity 0.8.25, 4 workers and the same seed also completed 100,000 calls with all 23 properties passing.
+A separate run with an earlier revision of the harness also completed 100,000 calls with all 23 properties passing. That run used the YAML configuration above, Echidna 2.4.0, Solidity 0.8.25, 4 workers and the same seed.
 
 ## 6. What the campaign covers
 - **Actors and inputs.** The model covers 3 funded actors with payable receivers, generated matching commitments and 2 choices of opening. Its wrong-payment test uses 1 wei above the required amount for each deposit.
@@ -504,6 +501,6 @@ A separate run of the checked-in harness and YAML with Echidna 2.4.0, Solidity 0
 - **Withdrawals.** The actors accept ETH, so the campaign exercises successful transfers and rejection when credit is 0. Rejecting receivers and callback behavior are outside the modeled cases.
 - **Accounting and scale.** The balance equality assumes ETH enters through the modeled calls. The campaign uses a fixed eight-second period and 3 participants, giving evidence for those sequences and inputs.
 
-## 7. Actual Echidna results on `PaidLottery.sol` (with YAML) screenshots
+## 7. Echidna campaign screenshots for `PaymentProperties`
 <img src="../src/part2/1.png" alt="Part 2 Echidna results, upper portion of the property list" width="1000">
 <img src="../src/part2/2.png" alt="Part 2 Echidna results, lower portion of the property list" width="1000">

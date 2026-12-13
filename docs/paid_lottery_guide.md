@@ -73,7 +73,7 @@ The separate bond lets the contract charge the participant responsible for an in
 
 ## 3. `startLottery()` — begin a new round
 ```solidity
-function startLottery() public {
+function startLottery() external {
     require(!active);
     for (uint256 i = 0; i < committers.length; i++) {
         address player = committers[i];
@@ -94,14 +94,14 @@ function startLottery() public {
 }
 ```
 
-`require(!active)` limits starting to the idle state. The contract deletes the previous round's `Participant` records using the `committers` array, including records for addresses that never revealed. It clears both participant arrays, resets `compCount` and `winner`, and calculates the new deadlines. The timestamp is range-checked before casting to `uint64`.
+`require(!active)` limits starting to the idle state. The contract deletes the previous round's `Participant` records using the `committers` array, including records for addresses that never revealed. It clears both participant arrays, resets `compCount` and `winner`, and calculates the new deadlines. It checks that `block.timestamp` fits in `uint64` before casting and uses checked `uint64` addition for the deadlines.
 
 The previous round's `endLottery()` has already cleared the pot and moved each remaining bond to credit. The credit mapping belongs to the addresses across rounds. A player can claim a previous prize or refund after the next round starts.
 
 ## 4. `commit()` and `reveal()` — 2 payable calls
 ### 4.1 Commit and pay the entry fee
 ```solidity
-function commit(bytes32 y) public payable during(startTime, revealTime) {
+function commit(bytes32 y) external payable during(startTime, revealTime) {
     Participant storage player = participants[msg.sender];
     require(!player.committed && msg.value == ENTRY);
     pot += ENTRY;
@@ -115,7 +115,7 @@ function commit(bytes32 y) public payable during(startTime, revealTime) {
 
 ### 4.2 Reveal and deposit the bond
 ```solidity
-function reveal(uint256 rev) public payable during(revealTime, complainTime) {
+function reveal(uint256 rev) external payable during(revealTime, complainTime) {
     Participant storage player = participants[msg.sender];
     require(player.committed && !player.opened && msg.value == BOND);
     player.bond = BOND;
@@ -132,7 +132,7 @@ An address that commits and never reveals has paid the entry fee and posted no b
 ## 5. `complain()` and `resolve()` — charge and correct an incorrect opening
 ### 5.1 Validate the complaint before crediting the reward
 ```solidity
-function complain(address usr) public during(complainTime, resolveTime) {
+function complain(address usr) external during(complainTime, resolveTime) {
     uint256 initialGas = gasleft();
 
     Participant storage player = participants[usr];
@@ -163,7 +163,7 @@ For example, 60,000 measured gas units at 50 gwei cost 0.003 ETH. The caller ear
 
 ### 5.3 Resolve the complaint
 ```solidity
-function resolve(uint256 rev) public during(resolveTime, endTime) {
+function resolve(uint256 rev) external during(resolveTime, endTime) {
     Participant storage player = participants[msg.sender];
     require(player.complained);
     require(keccak256(abi.encode(rev)) == player.commitment);
@@ -177,7 +177,7 @@ During Resolve, the challenged address can submit a number whose hash matches it
 
 ## 6. `endLottery()` — settle the round
 ```solidity
-function endLottery() public {
+function endLottery() external {
     require(active && block.timestamp >= endTime);
     uint256 count = revealed.length;
 

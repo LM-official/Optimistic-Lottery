@@ -10,7 +10,7 @@ brew install echidna
 uv venv --python 3.14 .venv
 source .venv/bin/activate
 uv pip install solc-select
-solc-select use latest --always-install
+solc-select use 0.8.22 --always-install
 ```
 
 | Command | What it does |
@@ -20,19 +20,18 @@ solc-select use latest --always-install
 | `uv venv --python 3.14 .venv` | Creates an isolated Python 3.14 environment in `.venv`; uv can acquire the requested Python version if necessary. |
 | `source .venv/bin/activate` | Activates the environment so its executables are found first. |
 | `uv pip install solc-select` | Installs the Solidity compiler version manager in that environment. |
-| `solc-select use latest --always-install` | Selects and, if necessary, installs the latest compiler available to solc-select. |
+| `solc-select use 0.8.22 --always-install` | Selects Solidity 0.8.22 and installs it if needed. |
 
 ### 1.1 Use a consistent Solidity compiler
-Both lottery contracts and the harness declare `pragma solidity ^0.8.22;`. A compiler from 0.8.22 up to (but excluding) 0.9.0 is compatible with that pragma, although a newer compiler may generate instructions that an older Echidna version cannot execute. For a reproducible experiment, use the same compatible compiler for both campaigns. A conservative option is to select 0.8.22 explicitly after the setup above:
+The contracts and harnesses in Parts 1 and 2 declare `pragma solidity ^0.8.22;`. It accepts Solidity 0.8.x starting at 0.8.22. The setup pins 0.8.22 so both campaigns can use the same compiler. Check which tools the current shell will use.
 ```bash
-solc-select use 0.8.22 --always-install
 solc --version
 echidna --version
 command -v solc
 command -v echidna
 ```
 
-The `latest` command is included, but pinning 0.8.22 avoids comparing results obtained with different compiler versions. If installing 3.14 causes a Python dependency compatibility problem, a Python 3.12 virtual environment is a possible fallback; Solidity's compiler version is independent of the Python version. In a new terminal, reactivate the environment before running tests.
+If installing 3.14 causes a Python dependency compatibility problem, a Python 3.12 virtual environment is a possible fallback; Solidity's compiler version is independent of the Python version. In a new terminal, reactivate the environment before running tests.
 
 ### 1.2 Project hierarchy
 The relevant Part 1 files are arranged as follows.
@@ -57,7 +56,7 @@ The setup creates `.venv/` locally at the project root. The repository includes 
 
 The BEFORE campaign used a version of the harness that read the original contract’s separate mappings. The code excerpts in this guide illustrate the same properties using the checked-in harness, which targets the corrected contract. [Current harness](../src/part1/LotteryProperties.sol)
 
-The AFTER guide includes the command to run the checked-in harness and the results from the repaired contract. [AFTER campaign and run instructions](lottery_after_guide.md#14-echidna-campaign-results-and-execution)
+The AFTER guide lists the command and the saved campaign results. [AFTER campaign and run instructions](lottery_after_guide.md#14-echidna-campaign-results-and-execution)
 
 Part 2 uses a separate harness with funded actors and checks for complaint rewards, settlement credits and withdrawals. [Part 2 Echidna guide](echidna_part2_guide.md)
 
@@ -72,7 +71,7 @@ In Echidna's property mode, zero-argument Boolean functions whose names begin wi
 
 The test file contains:
 - 2 contracts: `LotteryActor` and `LotteryProperties`.
-- 6 public fuzzing actions, named `actionStart`, `actionCommit`, `actionReveal`, `actionComplain`, `actionResolve`, `actionEnd`.
+- 6 `external` fuzzing actions, named `actionStart`, `actionCommit`, `actionReveal`, `actionComplain`, `actionResolve`, `actionEnd`.
 - 4 private helpers: `currentPhase`, `submit`, `complaintCount`, `expectedWinner`.
 - 17 Boolean Echidna properties.
 - 3 simulated participants.
@@ -89,7 +88,7 @@ The harness is model-based: it maintains its own representation of what should h
                   /          \
        expected model         LotteryActor
        players, order              |
-       running, failed        low-level call
+       active, failed         low-level call
                   \          /
                inherited OptLottery
              participants, revealed, ...
@@ -101,8 +100,8 @@ The expected state is separate from the inherited lottery state, although both l
 
 ### 3.1 Compiler, import and inheritance (lines 1–4, 23)
 ```solidity
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.22;
-// SPDX-License-Identifier: UNLICENSED
 
 import "./after/OptLotteryAFTER.sol";
 ```
@@ -175,8 +174,8 @@ contract LotteryProperties is OptLottery {
     uint8[] private order;
     // Failures persist across rounds
     mapping(Check => bool) private failed;
-    uint64 private startedAt;
-    bool private running;
+    uint64 private started;
+    bool private active;
 
     // Set the phase duration and deploy an actor for each player
     constructor() OptLottery(PERIOD) {
@@ -204,13 +203,13 @@ A `struct` groups these fields into 1 logical object. `secret` and `opening` can
 ### 5.2 Model state variables
 | Variable | Meaning |
 |---|---|
-| `PERIOD = 8` | Duration in seconds of each of the 4 timed phases; constant for testing. |
+| `PERIOD` (`uint64`, 8) | Duration in seconds of each of the 4 timed phases; constant for testing. |
 | `actors` | Fixed-size array of 3 actor contract references. |
 | `players` | Fixed-size array of 3 corresponding model records. |
 | `order` | Dynamic array of player IDs in accepted revelation order. |
 | `failed` | Mapping from a `Check` category to a Boolean failure flag. Unset flags default to `false`. |
-| `startedAt` | Timestamp of the latest accepted round start in the model. |
-| `running` | Whether the model regards a round as active. |
+| `started` (`uint64`) | Timestamp of the latest accepted round start in the model. |
+| `active` | Whether the model regards a round as active. |
 
 The constructor calls the base constructor with `OptLottery(PERIOD)` so that the implementation receives the same eight-second period. The `for` loop deploys 3 actors via `new LotteryActor(address(this))` and stores them at IDs 0, 1, 2. `address(this)` is the address of the deployed harness. The short period makes simulated transitions easier to explore; it is not a recommendation for a real lottery.
 
@@ -219,8 +218,8 @@ The constructor calls the base constructor with `OptLottery(PERIOD)` so that the
 ## 6. Helper: `currentPhase()` (lines 60–68)
 ```solidity
 function currentPhase() private view returns (Phase) {
-    if (!running) return Phase.Idle;
-    uint256 elapsed = block.timestamp - startedAt;
+    if (!active) return Phase.Idle;
+    uint256 elapsed = block.timestamp - started;
     if (elapsed < PERIOD)       return Phase.Commit;
     if (elapsed < 2 * PERIOD)   return Phase.Reveal;
     if (elapsed < 3 * PERIOD)   return Phase.Complain;
@@ -229,7 +228,7 @@ function currentPhase() private view returns (Phase) {
 }
 ```
 
-The model calculates its phase using its own `running` flag and `startedAt`. Using the implementation's deadlines as the reference could hide a timing bug.
+The model calculates its phase using its own `active` flag and `started`. Using the implementation's deadlines as the reference could hide a timing bug.
 
 Let `t` be the timestamp recorded at the successful start of a round.
 
@@ -296,14 +295,14 @@ function actionStart() external {
     delete players;
     delete order;
     // Mark the model round active and record its start time
-    running = true;
-    startedAt = uint64(block.timestamp);
+    active = true;
+    started = uint64(block.timestamp);
 }
 ```
 
 Uses actor 0 to call `startLottery()`. Expected phase: Idle; no further validity condition. If `submit` returns false, the wrapper stops. Otherwise `delete players` resets every fixed-array player field to its default and `delete order` empties the dynamic array. The model records the current timestamp and becomes active. This does not itself clear the inherited lottery's participant storage. The properties check whether that storage agrees with the fresh model.
 
-### 8.2 `actionCommit(uint8 id, uint256 secret)` (lines 122–133)
+### 8.2 `actionCommit(uint8 id, uint256 secret)` (lines 122–134)
 ```solidity
 function actionCommit(uint8 id, uint256 secret) external {
     // Select the player by ID
@@ -311,8 +310,9 @@ function actionCommit(uint8 id, uint256 secret) external {
     Player storage player = players[id];
     // Hash the fuzzed secret so the model can later supply a matching opening
     bytes32 commitment = keccak256(abi.encode(secret));
+    bool valid = !player.committed;
     // Submit the commitment, expecting at most one successful commit per player
-    if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, !player.committed, Check.Commit)) return;
+    if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), Phase.Commit, valid, Check.Commit)) return;
     // Record the player's commitment and secret
     player.committed = true;
     player.secret = secret;
@@ -321,7 +321,7 @@ function actionCommit(uint8 id, uint256 secret) external {
 
 Echidna chooses the ID and the secret. `id %= uint8(actors.length)` reduces any ID to 0, 1 or 2 (e.g. 8 becomes 2). `Player storage player` is a reference to the model's stored record, so assignments modify it permanently. `keccak256(abi.encode(secret))` creates a commitment matching the chosen secret. The expected phase is Commit, and the player must not already have committed. On expected success, the model sets `committed` and saves the secret. This construction allows Echidna to generate matching openings rather than trying to guess a cryptographic preimage.
 
-### 8.3 `actionReveal(uint8 id, bool correct)` (lines 136–151)
+### 8.3 `actionReveal(uint8 id, bool correct)` (lines 137–152)
 ```solidity
 function actionReveal(uint8 id, bool correct) external {
     // Select the player by ID
@@ -329,21 +329,21 @@ function actionReveal(uint8 id, bool correct) external {
     Player storage player = players[id];
 
     // Use the secret for a correct opening or flip every bit for an incorrect opening
-    uint256 value = correct ? player.secret : ~player.secret;
+    uint256 opening = correct ? player.secret : ~player.secret;
     // The player must have a commitment that has yet to be opened
     bool valid = player.committed && !player.opened;
     // Submit the opening through the selected actor
-    if (!submit(actors[id], abi.encodeCall(this.reveal, (value)), Phase.Reveal, valid, Check.Reveal)) return;
+    if (!submit(actors[id], abi.encodeCall(this.reveal, (opening)), Phase.Reveal, valid, Check.Reveal)) return;
     // Record the opening and track the player in reveal order
     player.opened = true;
-    player.opening = value;
+    player.opening = opening;
     order.push(id);
 }
 ```
 
 The Boolean `correct` controls which opening is generated. The ternary expression `correct ? player.secret : ~player.secret` selects the original secret or its bitwise complement. For a 256-bit unsigned value, `~x` flips all 256 bits and equals `type(uint256).max - x`; it always differs from `x`. The model accepts a revelation during Reveal if the player committed and has not already opened, even if the opening is incorrect. This is intentional optimistic behavior. On success the model records the opening and appends the ID to `order`.
 
-### 8.4 `actionComplain(uint8 who, uint8 id)` (lines 154–165)
+### 8.4 `actionComplain(uint8 who, uint8 id)` (lines 155–166)
 ```solidity
 function actionComplain(uint8 who, uint8 id) external {
     // Select the challenged player by ID
@@ -361,7 +361,7 @@ function actionComplain(uint8 who, uint8 id) external {
 
 `who` is the complaining actor and `id` is the target of the complaint. Both are reduced to available actor indices; they can even identify the same actor. The complaint is expected to succeed only during Complain, and only if the target has opened, has no existing challenge, and the recorded opening differs from the original secret. The actual call receives the target actor's address, not its numeric ID. On success, the model sets `challenged = true`. The harness uses the secret equality check as its independent oracle for generated commitments.
 
-### 8.5 `actionResolve(uint8 id, bool correct)` (lines 168–182)
+### 8.5 `actionResolve(uint8 id, bool correct)` (lines 169–183)
 ```solidity
 function actionResolve(uint8 id, bool correct) external {
     // Select the player by ID
@@ -369,20 +369,20 @@ function actionResolve(uint8 id, bool correct) external {
     Player storage player = players[id];
 
     // Use the secret for a correct opening or flip every bit for an incorrect opening
-    uint256 value = correct ? player.secret : ~player.secret;
+    uint256 opening = correct ? player.secret : ~player.secret;
     // A resolution requires an outstanding complaint and the correct opening
     bool valid = player.challenged && correct;
     // Submit the resolution through the challenged actor
-    if (!submit(actors[id], abi.encodeCall(this.resolve, (value)), Phase.Resolve, valid, Check.Resolution)) return;
+    if (!submit(actors[id], abi.encodeCall(this.resolve, (opening)), Phase.Resolve, valid, Check.Resolution)) return;
     // Record the correct opening and clear the challenge
-    player.opening = value;
+    player.opening = opening;
     player.challenged = false;
 }
 ```
 
 Chooses an actor and either its original secret or the complement. The model expects success during Resolve only when the actor has an outstanding challenge and supplies the correct secret. On success it replaces `opening` with the correct number and clears `challenged`. Note a specification choice: an invalid resolution is expected to revert, not just return normally without changing state. The original implementation can return normally for an unmatched hash, so the harness may report a mismatch even when no storage was modified by that call.
 
-### 8.6 `actionEnd()` (lines 185–198)
+### 8.6 `actionEnd()` (lines 186–199)
 ```solidity
 function actionEnd() external {
     // Classify the round by its reveal count and unresolved complaints
@@ -392,7 +392,7 @@ function actionEnd() external {
     // Submit the end action through the first actor
     if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), Phase.End, true, outcome)) return;
     // Mark the model round inactive
-    running = false;
+    active = false;
     // Expect the zero address when the round has no winner
     address expected = outcome == Check.Draw ? expectedWinner() : address(0);
     // Flag a mismatch between the actual and expected winner
@@ -408,7 +408,7 @@ The model determines the expected outcome before calling `endLottery()` through 
 | Entries exist but at least 1 outstanding complaint | Unresolved | `address(0)` |
 | Entries exist and no outstanding complaints | Draw | Address computed by `expectedWinner()` |
 
-All 3 outcomes are expected to allow the round to close during End. An unexpected revert is recorded through `submit`; if the call succeeds, `running` becomes false and the actual `winner` is compared with the expected address. The harness does not explicitly check every inherited field at end; several checks are guarded by `running`, and other residual state can become visible in the next round.
+All 3 outcomes are expected to allow the round to close during End. An unexpected revert is recorded through `submit`; if the call succeeds, `active` becomes false and the actual `winner` is compared with the expected address. The harness does not explicitly check every inherited field at end; several checks are guarded by `active`, and other residual state can become visible in the next round.
 
 ## 9. Helpers for finalization
 ### 9.1 `complaintCount()` (lines 87–93)
@@ -445,95 +445,96 @@ Example: revelation order `[2, 0, 1]`, openings `[10, 4, 8]`. The total is 22; `
 ## 10. All 17 Echidna properties, explained
 Each function below is a Boolean check. Some return `!failed[Check.X]` (no mismatch recorded in that category). Others inspect the actual inherited storage and compare it with model state. The excerpts preserve the existing code.
 
-### 10.1 Phase windows (line 202)
+### 10.1 Phase windows (line 203)
 ```solidity
 function echidna_phase_windows() external view returns (bool) { return !failed[Check.Timing]; }
 ```
 
 Checks that no unexpected acceptance or rejection of an action is classified as a timing mismatch. The wrong-phase start case is deliberately classified under Start instead. Missing upper bounds or accepting actions while idle in the original implementation can trigger this flag. It relies on exploring relevant phases.
 
-### 10.2 Start only when idle (line 203)
+### 10.2 Start only when idle (line 204)
 ```solidity
 function echidna_start_only_when_idle() external view returns (bool) { return !failed[Check.Start]; }
 ```
 
 Checks that a start call succeeds when idle and fails when already running, according to the model. A second start during an active round is an example of a forbidden call.
 
-### 10.3 Round deadlines match (lines 204–210)
+### 10.3 Round deadlines match (lines 205–212)
 ```solidity
 function echidna_round_deadlines_match() external view returns (bool) {
-    return !running ||
-        (startTime == startedAt
-        && revealTime == uint256(startedAt) + PERIOD
-        && complainTime == uint256(startedAt) + 2 * PERIOD && resolveTime == uint256(startedAt) + 3 * PERIOD
-        && endTime == uint256(startedAt) + 4 * PERIOD);
+    return !active ||
+        (startTime == started
+        && revealTime == uint256(started) + PERIOD
+        && complainTime == uint256(started) + 2 * PERIOD
+        && resolveTime == uint256(started) + 3 * PERIOD
+        && endTime == uint256(started) + 4 * PERIOD);
 }
 ```
 
-While the model is active, the property widens `startedAt` to `uint256` and compares all 5 inherited timestamps with the expected schedule at offsets of 0, 8, 16, 24 and 32 seconds. If idle, it returns true without checking the timestamps. The phase-window property checks whether operations enforce the deadlines.
+The check compares all 5 inherited timestamps against the model’s start at offsets of 0, 8, 16, 24 and 32 seconds while the model is active. The `uint256(started)` casts widen the model timestamp before adding the offsets. [Current source](../src/part1/LotteryProperties.sol#L207)
 
-### 10.4 1 commitment per player (line 211)
+### 10.4 1 commitment per player (line 213)
 ```solidity
 function echidna_one_commit_per_player() external view returns (bool) { return !failed[Check.Commit]; }
 ```
 
 Checks for acceptance mismatches classified as Commit. For example, 2 commits by the same actor during Commit should not both succeed; a valid first commitment should succeed.
 
-### 10.5 1 optimistic reveal per committer (line 212)
+### 10.5 1 optimistic reveal per committer (line 214)
 ```solidity
 function echidna_one_optimistic_reveal_per_committer() external view returns (bool) { return !failed[Check.Reveal]; }
 ```
 
 Checks for acceptance mismatches classified as Reveal. An actor must have committed and must not have revealed already. The actual opening may be wrong: the optimistic design allows a complaint later.
 
-### 10.6 Only valid new complaints (line 213)
+### 10.6 Only valid new complaints (line 215)
 ```solidity
 function echidna_only_valid_new_complaints() external view returns (bool) { return !failed[Check.Complaint]; }
 ```
 
 Checks for acceptance mismatches classified as Complaint. A complaint should target an existing incorrect opening without an outstanding challenge. The original empty `if` body makes its complaint updates unconditional after the timestamp check.
 
-### 10.7 Only correct disputed openings resolve (line 214)
+### 10.7 Only correct disputed openings resolve (line 216)
 ```solidity
 function echidna_only_correct_disputed_openings_resolve() external view returns (bool) { return !failed[Check.Resolution]; }
 ```
 
 Checks for acceptance mismatches classified as Resolution. The actor must be challenged and use the correct secret. Returning normally for an invalid opening counts as acceptance, even if nothing is changed.
 
-### 10.8 Empty round closes without winner (line 215)
+### 10.8 Empty round closes without winner (line 217)
 ```solidity
 function echidna_empty_round_closes_without_winner() external view returns (bool) { return !failed[Check.Empty]; }
 ```
 
 A round with no recorded revelations must close normally with `winner == address(0)`. An unexpected revert also fails the check. The original implementation can attempt modulo 0 on an empty `revealed` array.
 
-### 10.9 Unresolved round has no winner (line 216)
+### 10.9 Unresolved round has no winner (line 218)
 ```solidity
 function echidna_unresolved_round_has_no_winner() external view returns (bool) { return !failed[Check.Unresolved]; }
 ```
 
 A round with revelations and at least 1 outstanding model complaint must close normally without a winner. The original `endLottery` does not check `compCount` before declaring the winner.
 
-### 10.10 Winner matches sum modulo n (line 217)
+### 10.10 Winner matches sum modulo n (line 219)
 ```solidity
 function echidna_winner_matches_sum_mod_n() external view returns (bool) { return !failed[Check.Draw]; }
 ```
 
 A nonempty round without complaints must close successfully and select the address calculated by `expectedWinner`. A revert, including a possible checked arithmetic overflow in the real total, also counts as a mismatch. This is a formula check, not a proof of fairness.
 
-### 10.11 Reveal count matches current round (lines 218–220)
+### 10.11 Reveal count matches current round (lines 220–222)
 ```solidity
 function echidna_reveal_count_matches_current_round() external view returns (bool) {
-    return !running || revealed.length == order.length;
+    return !active || revealed.length == order.length;
 }
 ```
 
 When active, compares the number of real revealed entries to the number of model entries in `order`. It can detect duplicates or residual entries from earlier rounds if those states are reached. It skips idle state.
 
-### 10.12 Reveal order matches players (lines 221–228)
+### 10.12 Reveal order matches players (lines 223–230)
 ```solidity
 function echidna_reveal_order_matches_players() external view returns (bool) {
-    if (!running) return true;
+    if (!active) return true;
     if (revealed.length < order.length) return false;
     for (uint256 i = 0; i < order.length; i++) {
         if (revealed[i] != address(actors[order[i]])) return false;
@@ -544,10 +545,10 @@ function echidna_reveal_order_matches_players() external view returns (bool) {
 
 When active, checks the real array is at least as long as the model and compares corresponding actor addresses. Extra trailing entries alone are not rejected by this property; the separate count property checks exact length.
 
-### 10.13 Recorded commitments match players (lines 229–237)
+### 10.13 Recorded commitments match players (lines 231–239)
 ```solidity
 function echidna_recorded_commitments_match_players() external view returns (bool) {
-    if (!running) return true;
+    if (!active) return true;
     for (uint8 id = 0; id < players.length; id++) {
         Player storage player = players[id];
         bytes32 expected = player.committed ? keccak256(abi.encode(player.secret)) : bytes32(0);
@@ -559,10 +560,10 @@ function echidna_recorded_commitments_match_players() external view returns (boo
 
 For each of the 3 actors during an active round, checks the inherited commitment against the hash of the model secret if committed, or `bytes32(0)` otherwise. Stale commitments in a new round may violate this check.
 
-### 10.14 Complaint flags match players (lines 238–244)
+### 10.14 Complaint flags match players (lines 240–246)
 ```solidity
 function echidna_complaint_flags_match_players() external view returns (bool) {
-    if (!running) return true;
+    if (!active) return true;
     for (uint8 id = 0; id < players.length; id++) {
         if (participants[address(actors[id])].complained != players[id].challenged) return false;
     }
@@ -572,10 +573,10 @@ function echidna_complaint_flags_match_players() external view returns (bool) {
 
 During an active round, checks each actor's inherited complaint Boolean against the model's `challenged` flag. It detects disagreement about which participants currently have outstanding complaints.
 
-### 10.15 Recorded openings match players (lines 245–252)
+### 10.15 Recorded openings match players (lines 247–254)
 ```solidity
 function echidna_recorded_openings_match_players() external view returns (bool) {
-    if (!running) return true;
+    if (!active) return true;
     for (uint8 id = 0; id < players.length; id++) {
         Player storage player = players[id];
         if (participants[address(actors[id])].opening != player.opening) return false;
@@ -586,7 +587,7 @@ function echidna_recorded_openings_match_players() external view returns (bool) 
 
 During an active round, compares each actor's inherited reveal value with the model's current `opening` (default 0 for untouched records). A resolved opening should match the corrected number. It does not independently distinguish a missing opening from a 0 opening; other checks track revelation membership.
 
-### 10.16 Complaint count matches players (lines 253–255)
+### 10.16 Complaint count matches players (lines 255–257)
 ```solidity
 function echidna_complaint_count_matches_players() external view returns (bool) {
     return compCount == complaintCount();
@@ -595,10 +596,10 @@ function echidna_complaint_count_matches_players() external view returns (bool) 
 
 Compares actual `compCount` against the independent count of challenged players. Unlike several storage checks, this is evaluated even when the model is idle.
 
-### 10.17 No winner during active round (lines 256–258)
+### 10.17 No winner during active round (lines 258–260)
 ```solidity
 function echidna_no_winner_during_active_round() external view returns (bool) {
-    return !running || winner == address(0);
+    return !active || winner == address(0);
 }
 ```
 
@@ -677,7 +678,7 @@ Some limitations of the current code:
 - A passing fuzz campaign does not constitute exhaustive formal verification.
 
 ## 13. Recommended Echidna configuration (no Solidity edits)
-Because `LotteryProperties` inherits `OptLottery`, its ABI includes the original public functions (`startLottery`, `commit`, `reveal`, `complain`, `resolve`, `endLottery`). If Echidna calls these directly, the independent model is not updated and the results can be misleading. Configure an action allowlist so the fuzzer uses the 6 intended wrappers. Property functions are evaluated separately by property mode.
+Because `LotteryProperties` inherits `OptLottery`, its ABI includes the corrected contract’s `external` functions (`startLottery`, `commit`, `reveal`, `complain`, `resolve`, `endLottery`). If Echidna calls these directly, the independent model is not updated and the results can be misleading. Configure an action allowlist so the fuzzer uses the 6 intended wrappers. Property functions are evaluated separately by property mode.
 
 The checked-in configuration is [`src/part1/echidna.yaml`](../src/part1/echidna.yaml):
 ```yaml
@@ -722,7 +723,7 @@ Use the same compiler, configuration and transaction budget for both campaigns. 
 - [Echidna function filtering](https://secure-contracts.com/program-analysis/echidna/basic/filtering-functions.html)
 - [solc-select repository](https://github.com/crytic/solc-select)
 
-Sections 3–12 draw on `LotteryProperties.sol`, `OptLotteryAFTER.sol` and the original `OptLotteryBEFORE.sol`.
+Sections 3–12 draw on the Part 1 harness and both versions of the contract. [LotteryProperties.sol](../src/part1/LotteryProperties.sol) · [OptLotteryAFTER.sol](../src/part1/after/OptLotteryAFTER.sol) · [OptLotteryBEFORE.sol](../src/part1/before/OptLotteryBEFORE.sol)
 
 ---
 
@@ -996,7 +997,7 @@ The longer trace is consistent with the missing reset explanation. The screensho
 ### 14.10 The 2 passing properties
 | Passing property | Interpretation of this run |
 |---|---|
-| `echidna_round_deadlines_match` | No tested active round produced timestamps different from the model's `startedAt`, `startedAt + 8`, `+16`, `+24`, `+32` schedule. |
+| `echidna_round_deadlines_match` | No tested active round produced timestamps different from the model's `started`, `started + 8`, `+16`, `+24`, `+32` schedule. |
 | `echidna_start_only_when_idle` | No tested start action produced a mismatch between the actual acceptance and the model's idle-only start rule. |
 
 It is important that `echidna_round_deadlines_match` passes while `echidna_phase_windows` fails. These properties test different things: the implementation can calculate the correct deadlines but fail to enforce them when participants call the action functions.
@@ -1023,7 +1024,7 @@ Source of experimental observations: 4 user-supplied screenshots of the same com
 ---
 
 ## 15. Actual Echidna results on `OptLotteryBEFORE.sol` (with YAML) screenshots
-<img src="../src/part1/before/1.png" alt="screenshot1" width="1000">
-<img src="../src/part1/before/2.png" alt="screenshot1" width="1000">
-<img src="../src/part1/before/3.png" alt="screenshot1" width="1000">
-<img src="../src/part1/before/4.png" alt="screenshot1" width="1000">
+<img src="../src/part1/before/1.png" alt="Part 1 BEFORE Echidna results, screenshot 1" width="1000">
+<img src="../src/part1/before/2.png" alt="Part 1 BEFORE Echidna results, screenshot 2" width="1000">
+<img src="../src/part1/before/3.png" alt="Part 1 BEFORE Echidna results, screenshot 3" width="1000">
+<img src="../src/part1/before/4.png" alt="Part 1 BEFORE Echidna results, screenshot 4" width="1000">

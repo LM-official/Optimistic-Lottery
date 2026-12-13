@@ -1,25 +1,25 @@
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.22;
-// SPDX-License-Identifier: UNLICENSED
 
 import "./PaidLottery.sol";
 
 contract PaymentActor {
     // The test harness calls the actor and receives the fuzzed lottery calls
-    address private immutable driver;
+    address private immutable lottery;
 
-    constructor() payable {
-        driver = msg.sender;
+    constructor(address target) payable {
+        lottery = target;
     }
 
     // Receive ETH from lottery withdrawals
     receive() external payable {}
 
     // Forward a fuzzed call and its ETH amount to the lottery
-    function execute(bytes calldata data, uint256 value, bool expected) external {
-        require(msg.sender == driver);
-        (bool success,) = driver.call{value: value}(data);
+    function execute(bytes calldata data, uint256 value, bool allowed) external {
+        require(msg.sender == lottery);
+        (bool accepted,) = lottery.call{value: value}(data);
         // Revert on an unexpected outcome to roll back lottery state changes and ETH transfers
-        require(success == expected);
+        require(accepted == allowed);
     }
 }
 
@@ -28,7 +28,7 @@ contract PaymentProperties is PaidLottery {
     enum Phase { Idle, Commit, Reveal, Complain, Resolve, End }
 
     // Checks used to record Echidna failures
-    enum Check { Timing, Start, Commit, Reveal, Complaint, Resolution, Empty, Unresolved, Draw, Compensation, Withdrawal, Protocol }
+    enum Check { Timing, Start, Commit, Reveal, Complaint, Resolution, Empty, Unresolved, Draw, Compensation, Withdrawal }
 
     // Independent model of each player's commitment, opening, complaint status, and bond
     struct Player {
@@ -62,7 +62,7 @@ contract PaymentProperties is PaidLottery {
         for (uint256 i = 0; i < actors.length; i++) {
             // Each deployment spends its share, and the final actor receives the remaining balance
             uint256 funding = i == actors.length - 1 ? address(this).balance : share;
-            actors[i] = new PaymentActor{value: funding}();
+            actors[i] = new PaymentActor{value: funding}(address(this));
         }
     }
 
@@ -80,15 +80,14 @@ contract PaymentProperties is PaidLottery {
     }
 
     // Submit a fuzzed call and its ETH amount through a player actor and record unexpected outcomes
-    function submit(uint8 id, bytes memory data, uint256 value, Phase phase, bool valid, Check check) private returns (bool) {
+    function submit(PaymentActor caller, bytes memory data, uint256 value, Phase phase, bool valid, Check check) private returns (bool) {
         // The current phase must match the action's phase
         bool timely = currentPhase() == phase;
         // The action should succeed only when it is timely and valid
-        bool expected = timely && valid;
-        try actors[id].execute(data, value, expected) {
-            return expected; // False for an expected rejection
+        bool allowed = timely && valid;
+        try caller.execute(data, value, allowed) {
+            return allowed; // False for an expected rejection
         } catch {
-            failed[Check.Protocol] = true;
             // Report out-of-phase actions under Timing, except for attempts to start a round
             if (!timely && phase != Phase.Idle) check = Check.Timing;
             failed[check] = true;
@@ -126,7 +125,7 @@ contract PaymentProperties is PaidLottery {
     // Start a new round and reset the test model
     function actionStart() external {
         // The first actor can start the lottery only when it is idle, with zero ETH
-        if (!submit(0, abi.encodeCall(this.startLottery, ()), 0, Phase.Idle, true, Check.Start)) return;
+        if (!submit(actors[0], abi.encodeCall(this.startLottery, ()), 0, Phase.Idle, true, Check.Start)) return;
         // Clear the previous round's players and reveal order
         delete players;
         delete order;
@@ -149,7 +148,7 @@ contract PaymentProperties is PaidLottery {
         bytes32 commitment = keccak256(abi.encode(secret));
 
         // Submit the commitment and payment through the selected actor
-        if (!submit(id, abi.encodeCall(this.commit, (commitment)), value, Phase.Commit, valid, Check.Commit)) return;
+        if (!submit(actors[id], abi.encodeCall(this.commit, (commitment)), value, Phase.Commit, valid, Check.Commit)) return;
         // Record the player's commitment and secret
         player.committed = true;
         player.secret = secret;
@@ -171,7 +170,7 @@ contract PaymentProperties is PaidLottery {
         bool valid = player.committed && !player.opened && value == BOND;
 
         // Submit the opening and payment through the selected actor
-        if (!submit(id, abi.encodeCall(this.reveal, (opening)), value, Phase.Reveal, valid, Check.Reveal)) return;
+        if (!submit(actors[id], abi.encodeCall(this.reveal, (opening)), value, Phase.Reveal, valid, Check.Reveal)) return;
         // Record the opening, track the bond, and add the player to the reveal order
         player.opened = true;
         player.opening = opening;
@@ -190,20 +189,20 @@ contract PaymentProperties is PaidLottery {
         bool valid = player.opened && !player.challenged && player.opening != player.secret;
 
         // Look up the complaining actor's address and starting credit
-        address caller = address(actors[who]);
-        uint256 beforeCredit = credit[caller];
+        PaymentActor caller = actors[who];
+        uint256 beforeCredit = credit[address(caller)];
 
         // gasLeft calls as thight as possible to limit echidna overhead measurement
         // Measure the full complaint submission to bound the gas eligible for a refund
         uint256 beforeGas = gasleft();
         // Submit the complaint through the complaining actor
-        if (!submit(who, abi.encodeCall(this.complain, (address(actors[id]))), 0, Phase.Complain, valid, Check.Complaint)) return;
+        if (!submit(caller, abi.encodeCall(this.complain, (address(actors[id]))), 0, Phase.Complain, valid, Check.Complaint)) return;
         uint256 usedGas = beforeGas - gasleft();
 
         // Mark the player's opening as challenged
         player.challenged = true;
         // The credit increase cannot exceed the challenged player's bond
-        uint256 afterCredit = credit[caller];
+        uint256 afterCredit = credit[address(caller)];
         if (afterCredit < beforeCredit || afterCredit - beforeCredit > player.bond) {
             failed[Check.Compensation] = true;
             return;
@@ -231,7 +230,7 @@ contract PaymentProperties is PaidLottery {
         // A resolution requires an outstanding complaint and the correct opening
         bool valid = player.challenged && correct;
         // Submit the resolution through the challenged actor
-        if (!submit(id, abi.encodeCall(this.resolve, (opening)), 0, Phase.Resolve, valid, Check.Resolution)) return;
+        if (!submit(actors[id], abi.encodeCall(this.resolve, (opening)), 0, Phase.Resolve, valid, Check.Resolution)) return;
         // Record the correct opening and clear the challenge
         player.challenged = false;
         player.opening = opening;
@@ -245,7 +244,7 @@ contract PaymentProperties is PaidLottery {
         else if (complaintCount() != 0) outcome = Check.Unresolved;
 
         // Submit the end action through the first actor
-        if (!submit(0, abi.encodeCall(this.endLottery, ()), 0, Phase.End, true, outcome)) return;
+        if (!submit(actors[0], abi.encodeCall(this.endLottery, ()), 0, Phase.End, true, outcome)) return;
         // Credit each player's remaining bond and clear it from the test model
         for (uint256 i = 0; i < players.length; i++) {
             credits[i] += players[i].bond;
@@ -277,15 +276,16 @@ contract PaymentProperties is PaidLottery {
     function actionWithdraw(uint8 id) external {
         // Select the player by ID
         id %= uint8(actors.length);
+        PaymentActor caller = actors[id];
         // Record the actor's balance before withdrawal
-        uint256 beforeBalance = address(actors[id]).balance;
+        uint256 beforeBalance = address(caller).balance;
 
         // Withdrawals are allowed in every phase when credit is available
         bool valid = credits[id] != 0;
         // Submit the withdrawal through the selected actor
-        if (!submit(id, abi.encodeCall(this.withdraw, ()), 0, currentPhase(), valid, Check.Withdrawal)) return;
+        if (!submit(caller, abi.encodeCall(this.withdraw, ()), 0, currentPhase(), valid, Check.Withdrawal)) return;
         // The actor should receive their full modeled credit
-        if (address(actors[id]).balance != beforeBalance + credits[id]) failed[Check.Withdrawal] = true;
+        if (address(caller).balance != beforeBalance + credits[id]) failed[Check.Withdrawal] = true;
         // Reset the credit for the actor after a successful withdrawal
         credits[id] = 0;
     }
@@ -353,7 +353,6 @@ contract PaymentProperties is PaidLottery {
 
     // Payment properties
 
-    function echidna_protocol_and_payments() external view returns (bool) { return !failed[Check.Protocol]; }
     function echidna_complaint_compensation_and_gas() external view returns (bool) { return !failed[Check.Compensation]; }
     function echidna_withdrawals_pay_once() external view returns (bool) { return !failed[Check.Withdrawal]; }
     function echidna_pot_equals_entry_fees() external view returns (bool) { return pot == fees; }

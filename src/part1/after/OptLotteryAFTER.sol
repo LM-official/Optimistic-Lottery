@@ -20,7 +20,7 @@ contract OptLottery {
     uint256 internal compCount;   // Count unresolved complaints in the current round
 
     // Lottery timing and round status
-    uint64 internal immutable period;
+    uint64 private immutable period;
     uint64 internal startTime;
     uint64 internal revealTime;
     uint64 internal complainTime;
@@ -42,7 +42,7 @@ contract OptLottery {
     }
 
     // Anyone can start a new lottery when the previous round has ended or before the first round
-    function startLottery() public {
+    function startLottery() external {
         // The lottery can start only when no round is active
         require(!active);
         // Clear the previous round for every user who committed, including those who never revealed
@@ -71,7 +71,7 @@ contract OptLottery {
     }
 
     // A user can send one commitment per round
-    function commit(bytes32 y) public during(startTime, revealTime) {
+    function commit(bytes32 y) external during(startTime, revealTime) {
         Participant storage player = participants[msg.sender];
         // Require that the user has yet to commit this round
         require(!player.committed);
@@ -83,7 +83,7 @@ contract OptLottery {
 
     // A user who sent a commitment can reveal a value once
     // The opening is checked against the commitment only if someone complains
-    function reveal(uint256 rev) public during(revealTime, complainTime) {
+    function reveal(uint256 rev) external during(revealTime, complainTime) {
         Participant storage player = participants[msg.sender];
         // Require a commitment that has yet to be opened
         require(player.committed && !player.opened);
@@ -95,7 +95,7 @@ contract OptLottery {
 
     // Check and record a complaint during the complaint phase
     // Any user can challenge an incorrect opening once
-    function complain(address usr) public during(complainTime, resolveTime) {
+    function complain(address usr) external during(complainTime, resolveTime) {
         Participant storage player = participants[usr];
         // Require an opening that has yet to be challenged
         require(player.opened && !player.complained);
@@ -106,7 +106,7 @@ contract OptLottery {
     }
 
     // The user whose opening was challenged can clear the complaint by providing the correct value
-    function resolve(uint256 rev) public during(resolveTime, endTime) {
+    function resolve(uint256 rev) external during(resolveTime, endTime) {
         Participant storage player = participants[msg.sender];
         // Require an unresolved complaint against the caller's opening
         require(player.complained);
@@ -118,7 +118,7 @@ contract OptLottery {
     }
 
     // Close the lottery. An empty round or a round with unresolved complaints ends without a winner
-    function endLottery() public {
+    function endLottery() external {
         // The lottery can be closed only if it is active and the end time has been reached
         require(active && block.timestamp >= endTime);
         // Allow a new round to start

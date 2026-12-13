@@ -53,7 +53,7 @@ contract PaidLottery {
     }
 
     // Anyone can start a new lottery when the previous round has ended or before the first round
-    function startLottery() public {
+    function startLottery() external {
         // The lottery can start only when no round is active
         require(!active);
         // Clear the previous round for every user who committed, including those who never revealed
@@ -82,7 +82,7 @@ contract PaidLottery {
     }
 
     // A user can send one commitment per round by paying the entry fee
-    function commit(bytes32 y) public payable during(startTime, revealTime) {
+    function commit(bytes32 y) external payable during(startTime, revealTime) {
         Participant storage player = participants[msg.sender];
         // Require that the user has yet to commit this round and pays exactly ENTRY
         require(!player.committed && msg.value == ENTRY);
@@ -96,7 +96,7 @@ contract PaidLottery {
 
     // A user who sent a commitment can reveal a value once by depositing the bond
     // The opening is checked against the commitment only if someone complains
-    function reveal(uint256 rev) public payable during(revealTime, complainTime) {
+    function reveal(uint256 rev) external payable during(revealTime, complainTime) {
         Participant storage player = participants[msg.sender];
         // Require a commitment that has yet to be opened and a payment of exactly BOND
         require(player.committed && !player.opened && msg.value == BOND);
@@ -109,7 +109,7 @@ contract PaidLottery {
     }
 
     // Any user can challenge an incorrect opening once and receive compensation and a capped gas refund
-    function complain(address usr) public during(complainTime, resolveTime) {
+    function complain(address usr) external during(complainTime, resolveTime) {
         // Measure the gas used for validating the complaint and crediting the compensation
         uint256 initialGas = gasleft();
 
@@ -132,7 +132,7 @@ contract PaidLottery {
     }
 
     // The user whose opening was challenged can clear the complaint by providing the correct value
-    function resolve(uint256 rev) public during(resolveTime, endTime) {
+    function resolve(uint256 rev) external during(resolveTime, endTime) {
         Participant storage player = participants[msg.sender];
         // Require an unresolved complaint against the caller's opening
         require(player.complained);
@@ -144,7 +144,7 @@ contract PaidLottery {
     }
 
     // Close the lottery. An empty round or a round with unresolved complaints ends without a winner
-    function endLottery() public {
+    function endLottery() external {
         // The lottery can be closed only if it is active and the end time has been reached
         require(active && block.timestamp >= endTime);
         uint256 count = revealed.length; // Count only participants who revealed a value
